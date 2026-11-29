@@ -1,0 +1,96 @@
+{
+  "preset": "nextjs-prisma",
+  "project": {
+    "name": "",
+    "description": "_To fill in: one paragraph on what this project is and who uses it. Stack: Next.js (App Router), TypeScript, Prisma._"
+  },
+  "harnesses": ["claude", "opencode", "codex", "cursor", "gemini", "copilot"],
+  "roles": {
+    "orchestrator": { "tool": "claude", "model": "claude-opus-5-5" },
+    "implementer": { "tool": "opencode", "model": "opencode-go/deepseek-v4.1-flash", "mode": "drive" },
+    "reviewer": { "tool": "claude", "model": "claude-sonnet-5-5" }
+  },
+  "commands": {
+    "verify": "npm run verify",
+    "test": "npm test",
+    "lint": "npm run lint",
+    "docsCheck": "npm run docs:check",
+    "e2e": "npm run test:e2e",
+    "e2eOne": "npx playwright test {spec}"
+  },
+  "git": {
+    "baseBranch": "dev",
+    "branchPattern": "step-<step>",
+    "commitOnly": true,
+    "coAuthoredBy": false
+  },
+  "loop": { "maxFixRounds": 2 },
+  "handover": { "dir": "handover", "committed": true },
+  "docs": {
+    "dir": "docs",
+    "rulesDocs": ["docs/rules-frontend.md", "docs/rules-backend.md"]
+  },
+  "review": {
+    "riskAreas": [
+      "authentication and sessions",
+      "access control",
+      "billing",
+      "email",
+      "Prisma migrations",
+      "data deletion",
+      "the UI kit and design tokens"
+    ],
+    "extraChecks": [
+      "**Next.js**: `'use server'` files export only async functions (constants and types live in a separate file); a server action checks access first and returns its result rather than throwing to the caller; data is read on the server; lists page and filter on the server.",
+      "**Prisma**: a schema change comes with a hand-written migration under `prisma/migrations/`; new columns are nullable or have a default; `npx prisma validate` passes; nothing ran `prisma format` over the whole schema."
+    ]
+  },
+  "humanOnly": [
+    "every item under \"Decisions to confirm\" in a spec",
+    "any push, merge or pull request",
+    "applying a migration (`prisma migrate dev`, `prisma migrate deploy`), then restarting the dev server",
+    "deploying",
+    "the dev server: agents don't start one, and don't run a production build while it runs"
+  ],
+  "permissions": {
+    "interactive": {
+      "allow": [],
+      "ask": ["shell:git push*", "read:**/.env*"],
+      "deny": ["shell:rm -rf *"]
+    },
+    "unattended": {
+      "allow": [
+        "shell:git status*",
+        "shell:git diff*",
+        "shell:git log*",
+        "shell:git show*",
+        "shell:git add*",
+        "shell:git commit*",
+        "shell:git switch*",
+        "shell:git checkout -b*",
+        "shell:npx prisma validate*",
+        "shell:npx prisma generate*",
+        "shell:npx tsc*",
+        "shell:npx jest*",
+        "shell:npx playwright test*"
+      ],
+      "deny": [
+        "shell:git push*",
+        "shell:git merge*",
+        "shell:git rebase*",
+        "shell:git reset --hard*",
+        "shell:*prisma migrate*",
+        "shell:*prisma db *",
+        "shell:*prisma format*",
+        "shell:npm run db:*",
+        "shell:*prettier*",
+        "shell:vercel*",
+        "shell:rm -rf *",
+        "read:**/.env*"
+      ]
+    }
+  },
+  "mcp": {
+    "playwright": { "command": ["npx", "-y", "@playwright/mcp"] }
+  }
+}

@@ -1,0 +1,172 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "baton.json",
+  "description": "One config for every coding agent in this repository. Run `baton sync` after changing it.",
+  "type": "object",
+  "additionalProperties": false,
+  "definitions": {
+    "tool": {
+      "type": "string",
+      "enum": ["claude", "opencode", "codex", "cursor", "gemini", "copilot"]
+    },
+    "role": {
+      "type": "object",
+      "required": ["tool"],
+      "additionalProperties": false,
+      "properties": {
+        "tool": { "$ref": "#/definitions/tool", "description": "Which coding tool plays this role. It must also be in harnesses." },
+        "model": { "type": "string", "description": "The model, in the tool's own spelling: claude-opus-5-5, opencode-go/deepseek-v4.1-flash, gpt-5.5… Empty uses the tool's default." }
+      }
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^((shell|read|edit):)?.+$"
+      },
+      "description": "\"shell:<command glob>\" (the default kind), \"read:<path glob>\" or \"edit:<path glob>\". Shell globs: \"git push*\", \"*prisma migrate*\" (anywhere in the line), \"npm run db:*\"."
+    }
+  },
+  "properties": {
+    "$schema": { "type": "string" },
+    "preset": { "type": "string", "description": "The preset `baton init` started from. Informational: sync reads only this file." },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "description": "Used in the role prompts. Defaults to the folder name." },
+        "description": { "type": "string", "description": "One paragraph for AGENTS.md's Project section, seeded once." }
+      }
+    },
+    "harnesses": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/tool" },
+      "uniqueItems": true,
+      "minItems": 1,
+      "description": "The tools to generate files for. Dropping one deletes the files baton generated for it."
+    },
+    "roles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["orchestrator", "implementer", "reviewer"],
+      "properties": {
+        "orchestrator": { "$ref": "#/definitions/role", "description": "Plans, settles decisions with the human, briefs, runs the implementer, reviews." },
+        "implementer": {
+          "description": "Builds one step from its brief.",
+          "type": "object",
+          "required": ["tool"],
+          "additionalProperties": false,
+          "properties": {
+            "tool": { "$ref": "#/definitions/tool" },
+            "model": { "type": "string" },
+            "mode": {
+              "type": "string",
+              "enum": ["relay", "drive", "subagent"],
+              "description": "relay: the human pastes the prompt into the implementer. drive: the orchestrator runs it headless. subagent: it is an agent inside the orchestrator's tool (same tool, claude or opencode)."
+            }
+          }
+        },
+        "reviewer": { "$ref": "#/definitions/role", "description": "Read-only review against REVIEW.md. On another tool than the orchestrator, it is run headless." }
+      }
+    },
+    "commands": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "verify": { "type": "string", "description": "Required. The one command that runs the whole local gate: lint, types, tests." },
+        "test": { "type": "string" },
+        "lint": { "type": "string" },
+        "docsCheck": { "type": "string", "description": "Checks the docs. Defaults to `baton docs-check`." },
+        "e2e": { "type": "string", "description": "Runs the end-to-end suite. Empty leaves out the E2E procedure and /e2e." },
+        "e2eOne": { "type": "string", "description": "Runs one end-to-end spec; must contain {spec}." }
+      }
+    },
+    "git": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "baseBranch": { "type": "string", "description": "The branch work starts from. Agents never commit to it directly." },
+        "branchPattern": { "type": "string", "description": "How step branches are named, e.g. step-<step>." },
+        "commitOnly": { "type": "boolean", "description": "Agents commit with `git commit --only <paths>`, for working trees shared by several sessions." },
+        "coAuthoredBy": { "type": "boolean", "description": "false: no Co-Authored-By trailers, and the reviewer checks for them." }
+      }
+    },
+    "loop": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxFixRounds": { "type": "integer", "minimum": 0, "description": "Fix rounds per step before the orchestrator stops and asks the human." }
+      }
+    },
+    "handover": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dir": { "type": "string", "description": "Where the loop's files live, relative to the root." },
+        "committed": {
+          "type": "boolean",
+          "description": "true: the loop is the team's (committed, in AGENTS.md, with /plan /brief /implement /orchestrate /handover). false: personal (git-excluded, out of AGENTS.md and the tool folders)."
+        }
+      }
+    },
+    "docs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dir": { "type": "string" },
+        "rulesDocs": { "type": "array", "items": { "type": "string" }, "description": "Convention docs the reviewer checks against. Missing ones are seeded as stubs." }
+      }
+    },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "riskAreas": { "type": "array", "items": { "type": "string" }, "description": "Always reviewed, flagged for a check by hand, and a reason for the orchestrator to stop and ask." },
+        "extraChecks": { "type": "array", "items": { "type": "string" }, "description": "More numbered checks for a new REVIEW.md, in markdown." }
+      }
+    },
+    "humanOnly": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "What agents never do. Listed in AGENTS.md and the handover README; a fix round past the limit is added."
+    },
+    "permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "interactive": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "For sessions a person is watching. Written to .claude/settings.json and opencode.json; Codex gets ask as \"prompt\" and deny as \"forbidden\".",
+          "properties": {
+            "allow": { "$ref": "#/definitions/rules" },
+            "ask": { "$ref": "#/definitions/rules" },
+            "deny": { "$ref": "#/definitions/rules" }
+          }
+        },
+        "unattended": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "For headless runs. deny is everything only the human does; test each rule before relying on it.",
+          "properties": {
+            "allow": { "$ref": "#/definitions/rules", "description": "What a headless run may do without asking. Only Claude Code needs it (it refuses the rest); the project's commands are added for you." },
+            "deny": { "$ref": "#/definitions/rules" }
+          }
+        }
+      }
+    },
+    "mcp": {
+      "type": "object",
+      "description": "MCP servers for every tool, by name.",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["command"],
+        "additionalProperties": false,
+        "properties": {
+          "command": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "The command and its arguments, e.g. [\"npx\", \"-y\", \"@playwright/mcp\"]." },
+          "env": { "type": "object", "additionalProperties": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

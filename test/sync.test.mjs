@@ -1,0 +1,275 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { docsCheck } from '../lib/docs-check.mjs';
+import { init } from '../lib/init.mjs';
+import { sync } from '../lib/sync.mjs';
+
+const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'baton.mjs');
+const dirs = [];
+after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+function project(files = {}, { git = true } = {}) {
+  const d = mkdtempSync(join(tmpdir(), 'baton-'));
+  dirs.push(d);
+  if (git) mkdirSync(join(d, '.git', 'info'), { recursive: true });
+  for (const [p, c] of Object.entries(files)) write(d, p, c);
+  return d;
+}
+const write = (d, p, c) => {
+  mkdirSync(dirname(join(d, p)), { recursive: true });
+  writeFileSync(join(d, p), typeof c === 'string' ? c : `${JSON.stringify(c, null, 2)}\n`);
+};
+const read = (d, p) => readFileSync(join(d, p), 'utf8');
+const config = (d) => JSON.parse(read(d, 'baton.json'));
+const setConfig = (d, f) => {
+  const c = config(d);
+  f(c);
+  write(d, 'baton.json', c);
+};
+const changed = (r) => r.changes.map((c) => `${c.action} ${c.rel}`);
+
+const PKG = { name: 'shop', scripts: { verify: 'x', test: 'jest' }, dependencies: { next: '16', prisma: '6' } };
+
+describe('init', () => {
+  test('picks the preset from the dependencies and the commands from the scripts', () => {
+    const d = project({ 'package.json': PKG });
+    const { preset } = init(d);
+    assert.equal(preset, 'nextjs-prisma');
+    const c = config(d);
+    assert.equal(c.project.name, 'shop');
+    assert.equal(c.commands.verify, 'npm run verify');
+    assert.equal(c.commands.docsCheck, 'baton docs-check');
+    assert.match(c.$schema, /schema\/baton\.schema\.json$/);
+  });
+
+  test('a project with an ignored handover folder keeps the loop personal', () => {
+    const d = project({ 'package.json': PKG, 'handover/STATUS.md': '# s\n', '.git/info/exclude': '/handover/\n' });
+    init(d);
+    assert.equal(config(d).handover.committed, false);
+  });
+
+  test('refuses to overwrite a config without --force', () => {
+    const d = project({ 'package.json': PKG });
+    init(d);
+    assert.throws(() => init(d), /already exists/);
+  });
+});
+
+describe('sync', () => {
+  test('a new project gets every file, and a second sync changes nothing', () => {
+    const d = project({ 'package.json': PKG });
+    init(d);
+    const first = sync(d);
+    for (const p of [
+      'AGENTS.md',
+      'CLAUDE.md',
+      'REVIEW.md',
+      'docs/README.md',
+      'handover/README.md',
+      'handover/DRIVE.md',
+      'handover/opencode.drive.json',
+      '.claude/agents/reviewer.md',
+      '.claude/commands/orchestrate.md',
+      '.opencode/commands/spec.md',
+      '.codex/rules/baton.rules',
+      '.cursor/commands/review.md',
+      '.gemini/commands/verify.toml',
+      '.github/prompts/brief.prompt.md',
+    ]) {
+      assert.ok(existsSync(join(d, p)), `${p} is written`);
+    }
+    assert.ok(first.changes.length > 50);
+    assert.deepEqual(changed(sync(d)), []);
+    assert.match(read(d, 'AGENTS.md'), /<!-- baton:begin working-with-agents -->\n## Working with agents/);
+    assert.doesNotMatch(read(d, 'AGENTS.md'), /\{\{|\n\n\n/);
+  });
+
+  test('the dry run writes nothing', () => {
+    const d = project({ 'package.json': PKG });
+    init(d);
+    const r = sync(d, { dryRun: true });
+    assert.ok(r.changes.length > 0);
+    assert.equal(existsSync(join(d, 'AGENTS.md')), false);
+  });
+
+  test("a file baton didn't write is left alone, and --adopt takes it over with a backup", () => {
+    const d = project({ 'package.json': PKG, '.claude/commands/spec.md': 'mine\n' });
+    init(d);
+    const r = sync(d);
+    assert.equal(read(d, '.claude/commands/spec.md'), 'mine\n');
+    assert.ok(r.notes.some((n) => n.path === '.claude/commands/spec.md' && n.level === 'warn'));
+    sync(d, { adopt: true });
+    assert.match(read(d, '.claude/commands/spec.md'), /Spec\*\* procedure/);
+    const backups = readdirSync(join(d, '.baton', 'backup'));
+    assert.equal(read(d, join('.baton', 'backup', backups[0], '.claude/commands/spec.md')), 'mine\n');
+  });
+
+  test('a hand edit to a generated file is overwritten, keeping a backup', () => {
+    const d = project({ 'package.json': PKG });
+    init(d);
+    sync(d);
+    write(d, '.claude/commands/spec.md', 'edited\n');
+    const r = sync(d);
+    assert.ok(r.notes.some((n) => /edited by hand/.test(n.msg)));
+    assert.match(read(d, '.claude/commands/spec.md'), /Spec\*\* procedure/);
+  });
+
+  test('dropping a harness deletes its files and takes back its JSON entries, keeping the project\'s own', () => {
+    const d = project({ 'package.json': PKG, '.claude/settings.json': { permissions: { allow: ['Bash(make:*)'] }, model: 'opus' } });
+    init(d);
+    sync(d);
+    assert.ok(JSON.parse(read(d, '.claude/settings.json')).permissions.allow.includes('Bash(npm run verify:*)'));
+    setConfig(d, (c) => {
+      c.harnesses = ['opencode'];
+      c.roles.orchestrator.tool = 'opencode';
+      c.roles.reviewer.tool = 'opencode';
+    });
+    const r = sync(d);
+    assert.ok(changed(r).includes('delete .claude/commands/spec.md'));
+    assert.equal(existsSync(join(d, '.cursor')), false);
+    const s = JSON.parse(read(d, '.claude/settings.json'));
+    assert.deepEqual(s.permissions.allow, ['Bash(make:*)']);
+    assert.equal(s.model, 'opus');
+    assert.ok(existsSync(join(d, '.opencode/agents/orchestrator.md')), 'OpenCode gets the orchestrator as a primary agent');
+  });
+
+  test('check reports drift after a config change', () => {
+    const d = project({ 'package.json': PKG });
+    init(d);
+    sync(d);
+    setConfig(d, (c) => {
+      c.commands.verify = 'make check';
+    });
+    assert.ok(sync(d, { dryRun: true }).changes.some((c) => c.rel === 'handover/README.md'));
+    let code = 0;
+    try {
+      execFileSync(process.execPath, [CLI, 'check', d], { stdio: 'pipe' });
+    } catch (e) {
+      code = e.status;
+    }
+    assert.equal(code, 1);
+  });
+
+  test('personal mode keeps the loop out of the team files and out of git', () => {
+    const d = project({ 'package.json': PKG });
+    init(d);
+    setConfig(d, (c) => {
+      c.handover.committed = false;
+    });
+    sync(d);
+    assert.equal(existsSync(join(d, '.claude/commands/orchestrate.md')), false);
+    assert.ok(existsSync(join(d, '.claude/commands/review.md')));
+    assert.doesNotMatch(read(d, 'AGENTS.md'), /### Roles/);
+    assert.match(read(d, '.git/info/exclude'), /\/handover\/\n\/\.baton\//);
+  });
+
+  test('adopting a section keeps the line endings and the next block marker', () => {
+    const agents = '# A\r\n\r\n## Working with agents\r\n\r\nold\r\n\r\n<!-- BEGIN:other -->\r\n\r\n## Next\r\n\r\nkeep\r\n';
+    const d = project({ 'package.json': PKG, 'AGENTS.md': agents });
+    init(d);
+    sync(d, { adopt: true });
+    const t = read(d, 'AGENTS.md');
+    assert.ok(t.includes('\r\n') && !/[^\r]\n/.test(t), 'CRLF kept');
+    assert.match(t, /<!-- baton:end working-with-agents -->\r\n\r\n<!-- BEGIN:other -->\r\n\r\n## Next\r\n\r\nkeep/);
+    assert.doesNotMatch(t, /\nold\r/);
+  });
+
+  test('a reviewer on another tool gets a headless command in DRIVE.md', () => {
+    const d = project({ 'package.json': PKG });
+    init(d);
+    setConfig(d, (c) => {
+      c.roles.reviewer = { tool: 'codex', model: 'gpt-5.5' };
+    });
+    sync(d);
+    const drive = read(d, 'handover/DRIVE.md');
+    assert.match(drive, /## Reviewer: Codex CLI/);
+    assert.match(drive, /codex exec -m gpt-5\.5 -s read-only/);
+    assert.match(read(d, '.codex/config.toml'), /\[profiles\.reviewer\]\nmodel = "gpt-5\.5"/);
+  });
+
+  test('subagent mode makes the implementer an agent in the orchestrator\'s tool', () => {
+    const d = project({ 'package.json': PKG });
+    init(d);
+    setConfig(d, (c) => {
+      c.roles.implementer = { tool: 'claude', model: 'claude-sonnet-5-5', mode: 'subagent' };
+    });
+    sync(d);
+    assert.match(read(d, '.claude/agents/implementer.md'), /model: claude-sonnet-5-5/);
+    assert.match(read(d, 'handover/DRIVE.md'), /SUBAGENT/);
+    assert.equal(existsSync(join(d, 'handover/opencode.drive.json')), false);
+  });
+
+  test("the project's own commands and roles go to every tool", () => {
+    const d = project({
+      'package.json': PKG,
+      '.baton/commands/ui-check.md': '---\ndescription: Look at a page in a browser\n---\n\nOpen $ARGS$ and run `{{commands.verify}}`.\n',
+      '.baton/roles/test-planner.md': '---\ndescription: Plans end-to-end tests\nreadOnly: true\n---\n\nPlan tests.\n',
+    });
+    init(d);
+    sync(d);
+    assert.match(read(d, '.claude/commands/ui-check.md'), /Open \$ARGUMENTS and run `npm run verify`/);
+    assert.match(read(d, '.gemini/commands/ui-check.toml'), /Open \{\{args\}\}/);
+    assert.match(read(d, '.github/prompts/ui-check.prompt.md'), /Open \$\{input:args\}/);
+    assert.match(read(d, '.opencode/agents/test-planner.md'), /effect: deny/);
+  });
+
+  test('a bad config fails with every problem listed', () => {
+    const d = project({ 'package.json': PKG });
+    init(d);
+    setConfig(d, (c) => {
+      c.commands.verify = '';
+      c.roles.implementer.tool = 'nope';
+      c.harnesses.push('vim');
+    });
+    assert.throws(() => sync(d), (e) => /commands\.verify/.test(e.message) && /nope/.test(e.message) && /vim/.test(e.message));
+  });
+});
+
+describe('docs-check', () => {
+  test('passes on the seeded docs', () => {
+    const d = project({ 'package.json': PKG });
+    init(d);
+    sync(d);
+    assert.deepEqual(docsCheck(d).errors, []);
+  });
+
+  test('catches broken links, uncovered rules, missing tests and tests that never name their rule', () => {
+    const d = project({
+      'README.md': 'See [the guide](docs/guide.md) and `[not a link](nope.md)`.\n',
+      'src/a.test.ts': "test('PAY-1: pays', () => {})\n",
+      'docs/feature-pay.md': [
+        '# Pay',
+        '',
+        '## Rules',
+        '',
+        '- **PAY-1 Pays.** It pays.',
+        '- **PAY-2 Refunds.** It refunds.',
+        '- **PAY-3 Old.** Retired: replaced by PAY-1.',
+        '- **PAY-4 Limits.** It limits.',
+        '- **PAY-5 Logs.** It logs.',
+        '',
+        '## Tests',
+        '',
+        '- `src/a.test.ts`: PAY-1, PAY-4',
+        '- src/missing.test.ts: PAY-5',
+        '',
+        '## Not covered by tests',
+        '',
+        '- PAY-9: no such rule.',
+      ].join('\n'),
+    });
+    const { errors } = docsCheck(d);
+    assert.ok(errors.some((e) => /README\.md:1: broken link to docs\/guide\.md/.test(e)));
+    assert.ok(!errors.some((e) => /nope\.md/.test(e)), 'code is not scanned for links');
+    assert.ok(errors.some((e) => /PAY-2 is in neither/.test(e)));
+    assert.ok(!errors.some((e) => /PAY-3/.test(e)), 'a retired rule needs no test');
+    assert.ok(errors.some((e) => /src\/a\.test\.ts is listed for PAY-4 but never names it/.test(e)));
+    assert.ok(errors.some((e) => /src\/missing\.test\.ts does not exist/.test(e)));
+    assert.ok(errors.some((e) => /PAY-9 is listed under Tests but there is no such rule/.test(e)));
+  });
+});

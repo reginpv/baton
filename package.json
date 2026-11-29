@@ -1,0 +1,16 @@
+{
+  "name": "baton",
+  "version": "0.1.0",
+  "description": "A provider-agnostic agent harness for any repository: rules, docs, an orchestrator/implementer/reviewer loop, and adapters for Claude Code, OpenCode, Codex CLI, Cursor, Gemini CLI and GitHub Copilot, generated from one config file.",
+  "type": "module",
+  "bin": {
+    "baton": "bin/baton.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "private": true
+}

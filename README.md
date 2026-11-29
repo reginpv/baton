@@ -1,0 +1,342 @@
+# baton
+
+One agent harness for every AI coding tool, generated from one config file.
+
+You write your project's rules, review rubric and docs conventions once. `baton sync` turns them into the files each tool reads: Claude Code, OpenCode, Codex CLI, Cursor, Gemini CLI and GitHub Copilot. It also sets up a three-role loop that works across tools: an **orchestrator** plans and reviews, an **implementer** builds one step at a time, and a **reviewer** checks the result. To change which tool or model plays a role, edit one line and sync again.
+
+```text
+baton.json ──► baton sync ──► AGENTS.md (managed section)   REVIEW.md   docs/README.md
+                                     ├─► handover/  the loop: README, DRIVE.md, templates, deny files
+                                     └─► .claude/  .opencode/  .codex/  .cursor/  .gemini/  .github/prompts/
+```
+
+- **Provider-agnostic.** Rules live in `AGENTS.md`, and every tool folder only points back to it, so no rule is written twice.
+- **Pluggable.** Put your own commands and roles in `.baton/`, and they're generated for every tool.
+- **Safe on existing projects.** Sync only touches what it wrote. It won't replace your files unless you pass `--adopt`, and then it keeps a backup.
+- **No dependencies.** Plain Node.js 20 or later.
+
+## Contents
+
+- [Quick start](#quick-start)
+- [What you get](#what-you-get)
+- [The loop](#the-loop)
+- [Day to day](#day-to-day)
+- [The config](#the-config)
+- [Adding it to an existing project](#adding-it-to-an-existing-project)
+- [Your own commands and roles](#your-own-commands-and-roles)
+- [How sync treats your files](#how-sync-treats-your-files)
+- [Tool support](#tool-support)
+- [Commands](#commands)
+- [FAQ](#faq)
+- [Developing the template](#developing-the-template)
+
+## Quick start
+
+**1. Install the CLI once.** It isn't on npm. Clone it and link it:
+
+```bash
+git clone https://github.com/reginpv/baton.git
+cd baton
+npm link            # puts `baton` on your PATH
+```
+
+Without linking, run `node path/to/baton/bin/baton.mjs …` wherever this README says `baton …`. You can also use `npx github:reginpv/baton …`.
+
+**2. Create the config** in the project you want to set up:
+
+```bash
+cd my-project
+baton init
+```
+
+`init` picks a preset (`nextjs-prisma` when the project depends on Next.js and Prisma, otherwise `generic`) and writes `baton.json`. It fills in your npm scripts, notices an existing agent setup, and stops so you can read the config. To choose the preset yourself: `baton init --preset generic`.
+
+**3. Edit `baton.json`.** At minimum, check:
+
+- `commands.verify`: the one command that runs your whole local gate (lint, types, tests). Sync refuses to run without it.
+- `roles`: which tool and model plays orchestrator, implementer and reviewer.
+- `review.riskAreas` and `permissions.unattended.deny`: what always gets reviewed, and what agents may never run.
+
+The config has a JSON schema, so VS Code completes and explains every key.
+
+**4. Generate the files:**
+
+```bash
+baton sync --dry-run     # list what it would write
+baton sync
+```
+
+**5. Fill in the seeded files.** `AGENTS.md` (Project, Architecture), `REVIEW.md` and the `docs/rules-*.md` stubs are yours from now on. Commit everything, including `.baton/state.json`.
+
+## What you get
+
+| Path | Owned by | What it is |
+| --- | --- | --- |
+| `AGENTS.md` | you, except one section | The rulebook every tool reads. Its "Working with agents" section is managed: the roles, the procedures (Verify, Spec, E2E, Review), git rules, and what stays with the human. |
+| `REVIEW.md` | you (seeded) | The reviewer's rubric: correctness, rules and tests, docs drift, risk areas, house rules. |
+| `docs/README.md` | you (seeded) | How docs are organised: specs with permanent rule IDs, each mapped to a test. |
+| `docs/rules-*.md` | you (seeded) | Stubs for the convention docs named in `docs.rulesDocs`. |
+| `handover/README.md` | generated | The loop: roles, files, rules for the implementer, one step start to finish. |
+| `handover/DRIVE.md` | generated | The exact prompt (RELAY) and headless command (DRIVE) for your implementer's tool, its deny list, and how to recover a hung run. |
+| `handover/_templates/` | generated | Brief, fix, report and review templates. |
+| `handover/STATUS.md`, `HANDOVER.md`, `plan.md` | you (seeded) | The orchestrator's working files. |
+| `handover/*.drive.json` | generated | Deny rules for unattended runs. |
+| Tool folders | generated | See [Tool support](#tool-support). |
+
+Each tool gets the same slash commands. Codex has no project commands, so you ask it for the procedure by name.
+
+| Command | Who | What it does |
+| --- | --- | --- |
+| `/spec <area>` | anyone | Write or update a spec, with rule IDs and tests |
+| `/verify` | anyone | Run the gate, and report the first failure |
+| `/e2e <specs>` | anyone | Run end-to-end specs (only when `commands.e2e` is set) |
+| `/review <scope>` | reviewer | Read-only review against `REVIEW.md` |
+| `/plan <spec>` | orchestrator | Turn a spec's implementation plan into `handover/plan.md` |
+| `/brief <step>` | orchestrator | Settle decisions, write the step's brief, update STATUS |
+| `/implement <step>` | implementer | Build the step from its brief, write `report.md` |
+| `/orchestrate [step]` | orchestrator | Pick up the current step and move it on |
+| `/handover` | orchestrator | Rewrite `HANDOVER.md` for the next session |
+
+The last five are left out when the loop is personal (`handover.committed: false`).
+
+## The loop
+
+```mermaid
+flowchart LR
+  H([Human]) -- decisions --> O[Orchestrator]
+  O -- brief.md --> I[Implementer]
+  I -- commits + report.md --> O
+  O -- branch --> R[Reviewer]
+  R -- findings --> O
+  O -- "review.md, fix-n.md (at most 2 rounds)" --> I
+  O -- "done, or: needs you" --> H
+```
+
+The roles pass work through files in `handover/`, not pasted prompts. That makes every handoff readable, reviewable and resumable:
+
+1. **Decisions.** The orchestrator settles what the step needs from you: open items in the spec's "Decisions to confirm". It asks one question at a time, with its recommendation first.
+2. **Brief.** It writes `handover/<step>/brief.md`: exact behaviour, files, rule IDs, tests, and when to stop.
+3. **Build.** The implementer builds on the step's branch, runs the gate, commits, and writes `report.md`.
+4. **Review.** The orchestrator reads the report and the diff, runs the gate itself, and writes `review.md`. On risky steps it also has the reviewer look. Problems go in `fix-<n>.md`, and after `loop.maxFixRounds` it stops and asks you.
+5. **Done.** It reports what's left for you, such as a migration to apply or a push.
+
+There are three ways to run the implementer (`roles.implementer.mode`):
+
+| Mode | Who runs the implementer | Good for |
+| --- | --- | --- |
+| `relay` | You paste the prompt from `DRIVE.md` into it | Trying a new model; tools with no headless mode |
+| `drive` | The orchestrator, headless, in the background | A cheap model doing the typing while a strong one plans and reviews |
+| `subagent` | An agent inside the orchestrator's own tool | One tool, two models (e.g. Opus plans, Sonnet builds) |
+
+## Day to day
+
+**Start a session:** in the orchestrator's tool, run `/orchestrate`, or say "Read handover/README.md and handover/STATUS.md, and carry on as the orchestrator."
+
+**New feature:**
+
+```text
+/spec checkout refunds            → docs/feature-refunds.md, with rules RF-1… and an implementation plan
+/plan docs/feature-refunds.md     → handover/plan.md, steps 1..n
+/brief 1                          → asks you what's open, then writes handover/1/brief.md
+```
+
+The orchestrator then runs the implementer (DRIVE), or you paste the prompt (RELAY). It reviews and either reports the step done or writes a fix round.
+
+**Small change, no loop:** work as usual in any tool, then `/verify` and `/review`.
+
+**Switch providers:** edit `roles` and run `baton sync`. For example, to move the implementer from OpenCode to Codex:
+
+```jsonc
+"implementer": { "tool": "codex", "model": "gpt-5.5-codex", "mode": "drive" }
+```
+
+`DRIVE.md` now holds the `codex exec` command, `.codex/` gets an implementer profile and command rules, and `handover/opencode.drive.json` is deleted.
+
+**Before a pull request:** `baton check` exits 1 if someone changed the config without syncing. Put it in CI next to your docs check.
+
+## The config
+
+A full example, as the `nextjs-prisma` preset writes it:
+
+```jsonc
+{
+  "$schema": "../baton/schema/baton.schema.json",
+  "preset": "nextjs-prisma",
+  "project": { "name": "shop", "description": "One paragraph for AGENTS.md." },
+  "harnesses": ["claude", "opencode", "codex", "cursor", "gemini", "copilot"],
+  "roles": {
+    "orchestrator": { "tool": "claude",   "model": "claude-opus-5-5" },
+    "implementer":  { "tool": "opencode", "model": "opencode-go/deepseek-v4.1-flash", "mode": "drive" },
+    "reviewer":     { "tool": "claude",   "model": "claude-sonnet-5-5" }
+  },
+  "commands": {
+    "verify": "npm run verify",            // required: the whole local gate
+    "test": "npm test",
+    "lint": "npm run lint",
+    "docsCheck": "baton docs-check",
+    "e2e": "npm run test:e2e",
+    "e2eOne": "npx playwright test {spec}"
+  },
+  "git": { "baseBranch": "dev", "branchPattern": "step-<step>", "commitOnly": true, "coAuthoredBy": false },
+  "loop": { "maxFixRounds": 2 },
+  "handover": { "dir": "handover", "committed": true },
+  "docs": { "dir": "docs", "rulesDocs": ["docs/rules-frontend.md", "docs/rules-backend.md"] },
+  "review": {
+    "riskAreas": ["authentication and sessions", "access control", "billing", "Prisma migrations", "data deletion"],
+    "extraChecks": ["**Prisma**: a schema change comes with a hand-written migration; …"]
+  },
+  "humanOnly": ["any push, merge or pull request", "applying a migration", "deploying"],
+  "permissions": {
+    "interactive": { "allow": [], "ask": ["shell:git push*", "read:**/.env*"], "deny": ["shell:rm -rf *"] },
+    "unattended": {
+      "allow": ["shell:git add*", "shell:git commit*", "shell:npx prisma validate*"],
+      "deny": ["shell:git push*", "shell:*prisma migrate*", "shell:npm run db:*", "read:**/.env*"]
+    }
+  },
+  "mcp": { "playwright": { "command": ["npx", "-y", "@playwright/mcp"] } }
+}
+```
+
+| Key | What it controls |
+| --- | --- |
+| `harnesses` | The tools to generate files for. Dropping one deletes what sync generated for it and takes back its JSON entries. |
+| `roles.<role>.tool` / `.model` | Who plays each role. The model is written in the tool's own spelling. |
+| `roles.implementer.mode` | `relay`, `drive` or `subagent` ([the loop](#the-loop)). |
+| `commands` | What the procedures run. `e2e` empty leaves out the E2E procedure and `/e2e`. `e2eOne` must contain `{spec}`. |
+| `git` | The base branch, step branch names, `git commit --only` for shared working trees, and Co-Authored-By trailers. |
+| `loop.maxFixRounds` | Fix rounds per step before the orchestrator stops and asks. |
+| `handover.committed` | `true`: the loop is the team's. `false`: it's personal, git-excluded and kept out of AGENTS.md and the tool folders. |
+| `docs.rulesDocs` | The convention docs the reviewer checks against, seeded as stubs if missing. |
+| `review.riskAreas` | Always reviewed, flagged for a check by hand, and a reason to stop and ask. |
+| `review.extraChecks` | Numbered checks added to a new REVIEW.md. |
+| `humanOnly` | What agents never do. "A fix round past the limit" is added for you. |
+| `permissions` | One rule language for every tool ([below](#permissions)). |
+| `mcp` | MCP servers, written into each tool's MCP config. |
+
+### Permissions
+
+A rule is `shell:<command glob>`, `read:<path glob>` or `edit:<path glob>`. A bare string is a shell rule.
+
+- **`interactive`** is for sessions a person is watching, and is written to `.claude/settings.json` and `opencode.json`. In Codex, `ask` becomes a `prompt` rule and `deny` becomes `forbidden`.
+- **`unattended`** is for headless runs. `deny` should list everything only a human does. Each tool gets the list in its own format (see [Tool support](#tool-support)). Cursor and Gemini have no "ask", so their project config gets the unattended deny list for every session.
+- Claude Code in `-p` mode refuses anything not allowed. Its drive file allows your `commands` plus `unattended.allow`.
+
+**A deny rule counts only once tested.** `DRIVE.md` gives a test: deny a harmless `echo`, start a run that's asked to run it, and check it's refused.
+
+## Adding it to an existing project
+
+```bash
+cd existing-project
+baton init              # notes what already exists
+baton sync --dry-run    # "warn" lines are files it will leave alone
+baton sync --adopt      # take them over, with backups in .baton/backup/<time>/
+```
+
+- **An existing `## Working with agents` section in AGENTS.md** is replaced by the managed one only with `--adopt`. The managed section is generic, so move anything project-specific out of it first: "there is no CI", a special e2e command, a branch flow. Put it in your own sections (Commands, or a "Project rules" section). Another tool's markers right after the section, such as `<!-- BEGIN:nextjs-agent-rules -->`, are left in place.
+- **Existing tool files** (`.claude/commands/*.md`, `.opencode/agents/*.md`, `handover/README.md`) are taken over only with `--adopt`. A file that already matches what sync would write is taken over silently.
+- **JSON settings** (`.claude/settings.json`, `opencode.json`, …) are merged, never replaced. Your entries stay, and baton adds its own. If your rules are spelled differently from the preset's (`git push *` against `git push*`), you'll get both: change the config to match yours.
+- **A personal loop.** If `handover/` is already git-ignored, `init` sets `handover.committed: false`. The loop then stays out of AGENTS.md and the team's tool folders, and baton lists `/handover/` and `/.baton/` in `.git/info/exclude`.
+- **Line endings** are kept: a CRLF file stays CRLF.
+
+## Your own commands and roles
+
+Put markdown files in your project's `.baton/` folder, and sync generates them for every tool:
+
+```markdown
+<!-- .baton/commands/ui-check.md -->
+---
+description: Open a page in a real browser and report console and network errors
+argument-hint: <url or route>
+---
+
+Use the Playwright MCP server to open $ARGS$, take a screenshot, and report any console
+or network errors. Then run `{{commands.verify}}` if you changed anything.
+```
+
+- `$ARGS$` becomes each tool's argument token: `$ARGUMENTS`, `{{args}}`, `${input:args}`.
+- `{{dotted.keys}}` fill in from the config, such as `{{commands.verify}}` and `{{handover.dir}}`. A key with no value fails the sync, so a typo can't ship as a blank.
+- **Roles** go in `.baton/roles/<name>.md`, with `description` and optionally `readOnly: true`. They become subagents in Claude Code and OpenCode.
+- **A file with a built-in's name replaces the built-in:** `.baton/roles/reviewer.md` or `.baton/commands/review.md`.
+
+Tool-specific extras that don't fit, such as Claude Code skills, can stay in the tool's folder by hand. Sync never touches files it didn't write.
+
+## How sync treats your files
+
+| Kind | Files | Behaviour |
+| --- | --- | --- |
+| **Generated** | tool folders, `handover/README.md`, `DRIVE.md`, `_templates/`, `*.drive.json` | Rewritten every sync, and deleted when no longer produced. If one was edited by hand, it's overwritten with a backup and a warning. |
+| **Seeded** | `AGENTS.md`, `REVIEW.md`, `docs/README.md`, `docs/rules-*.md`, `STATUS.md`, `HANDOVER.md`, `plan.md` | Written once if missing, then yours. |
+| **Managed block** | AGENTS.md "Working with agents", `.github/copilot-instructions.md`, `.gitignore`, `.geminiignore`, `.git/info/exclude` | Only the text between `baton:begin` and `baton:end` markers. |
+| **Merged JSON** | `.claude/settings.json`, `.mcp.json`, `opencode.json`, `.cursor/cli.json`, `.cursor/mcp.json`, `.gemini/settings.json` | Only the entries baton added. Entries it no longer wants are removed, and yours stay. |
+
+`.baton/state.json` records what sync wrote, so it can tell its files and entries from yours. Commit it.
+
+## Tool support
+
+| Tool | Reads rules from | Commands | Agents | Permissions | Headless run |
+| --- | --- | --- | --- | --- | --- |
+| **Claude Code** | `CLAUDE.md` → `@AGENTS.md` | `.claude/commands/` | `.claude/agents/` | `.claude/settings.json`; `handover/claude.drive.json` | `claude -p` |
+| **OpenCode** | `AGENTS.md` | `.opencode/commands/` | `.opencode/agents/` (orchestrator as a primary agent) | `opencode.json`; `handover/opencode.drive.json` | `opencode run` ✅ tested |
+| **Codex CLI** | `AGENTS.md` | (ask by name) | profiles in `.codex/config.toml` | `.codex/rules/baton.rules` | `codex exec` |
+| **Cursor** | `AGENTS.md` + `.cursor/rules/baton.mdc` | `.cursor/commands/` | | `.cursor/cli.json` | `cursor-agent -p` |
+| **Gemini CLI** | `AGENTS.md` (via `.gemini/settings.json`) | `.gemini/commands/*.toml` | | `tools.exclude`, `.geminiignore` | `gemini -p` |
+| **GitHub Copilot** | `AGENTS.md` + `.github/copilot-instructions.md` | `.github/prompts/*.prompt.md` | | `--deny-tool` flags | `copilot -p` |
+
+**What "tested" means.** The OpenCode DRIVE command and deny file have been run end to end: a push was refused only with all three settings `DRIVE.md` explains. The other tools' headless flags and permission formats follow their documentation but haven't been run here yet, so `DRIVE.md` marks them **Not tested yet**. Run one throwaway headless run and the deny test before trusting a new tool unattended, and please open an issue or PR with what you find.
+
+Known limits:
+
+- Codex matches command rules on whole words, so a pattern like `npm run db:*` can't be expressed. The rules file lists any it skipped. Codex and Copilot also have no rule for reading files, so `read:` rules don't apply to them.
+- Codex loads `.codex/` only once you've marked the project as trusted.
+- Cursor's and Gemini's deny lists live in project settings, so they also apply to interactive sessions.
+
+## Commands
+
+```text
+baton init [dir] [--preset generic|nextjs-prisma] [--force]
+baton sync [dir] [--dry-run] [--adopt]
+baton check [dir]          exit 1 when generated files are out of date
+baton docs-check [dir]     exit 1 on broken links, or spec rules with no test or reason
+```
+
+`docs-check` is a small docs gate for projects without their own. It fails on:
+
+- relative links in any `.md` file that point at nothing
+- in a spec (a doc with a `## Rules` section), a rule ID that's in neither "Tests" nor "Not covered by tests" (unless marked Retired), or one used twice
+- a test file listed under Tests that doesn't exist, or that never names a rule it's listed for
+
+To run it in a project where teammates don't have `baton` installed, add `"docs:check": "npx github:reginpv/baton docs-check"` to `package.json`.
+
+## FAQ
+
+**Why AGENTS.md and not CLAUDE.md, .cursorrules, GEMINI.md…?** Most tools now read `AGENTS.md`. For the ones that don't by default, sync writes a one-line pointer. One file means a rule can't drift between tools.
+
+**Why files instead of pasting prompts between tools?** A brief, a report and a review on disk can be read, diffed, resumed after a crash, and handed to a different model next time. A pasted prompt is gone once the chat ends.
+
+**Can the orchestrator and implementer be the same tool?** Yes. Use `subagent` mode with two models, or `relay`/`drive` with a second headless session of the same tool.
+
+**Do I need all six tools?** No. List only the ones you use in `harnesses`. Each role's tool must be listed.
+
+**How do I update a project when the template improves?** Pull the template, then run `baton sync` in the project. Generated files and managed blocks update; seeded files and your own entries don't.
+
+**Can I change the built-in wording?** Yes. Override a role or command in `.baton/`, or fork the template and edit `core/`, `roles/` and `commands/`. They're plain markdown with `{{placeholders}}`.
+
+## Developing the template
+
+```text
+bin/baton.mjs          the CLI
+lib/                     config and context (config.mjs), file ownership (plan.mjs), sync, init, docs-check, permissions
+adapters/                one file per tool: emit() writes its files, headless() describes its unattended run
+core/                    AGENTS.md, REVIEW.md, docs and handover templates
+roles/, commands/        the built-in roles and slash commands
+presets/                 starting configs for `baton init`
+schema/                  the config's JSON schema
+test/                    node:test suite
+```
+
+```bash
+npm test
+node bin/baton.mjs docs-check
+```
+
+To add a tool, write `adapters/<tool>.mjs` with `emit(plan, ctx)` and `headless(ctx, { role, model, prompt })`. Then register it in `adapters/index.mjs` and `TOOLS` in `lib/config.mjs`, add it to the schema's `tool` enum, and add a test.
