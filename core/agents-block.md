@@ -7,7 +7,7 @@ Every tool shares one harness: this file, [REVIEW.md](REVIEW.md), [{{docs.dir}}/
 {{rolesSection}}
 ### Procedures
 
-Each procedure is also a slash command of the same name in {{commandToolsInline}}: `/verify`, `/spec`, `/review` and the others below. {{codexNote}}
+Each procedure is also a slash command of the same name in {{commandToolsInline}}: `/verify`, `/spec`, `/review` and the others below. {{codexNote}} `/setup` fills in the brand, the project rules and the architecture docs from the code: run it once after the first sync, and again after a large change.
 
 #### Verify
 

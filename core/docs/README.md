@@ -11,7 +11,7 @@ Every doc is one of five kinds. Its kind decides its file name and what goes in 
 | **Overview** | `product-overview.md` | The product for non-engineers: who it's for, what each part does, what has shipped and what's next. Plain language, no rule IDs or code paths, and a link to the spec behind each part. |
 | **Spec** | `feature-<name>.md`, `core-<name>.md` | What one feature or core area does: its rules, the test that checks each, what isn't tested, and what isn't built. |
 | **Architecture** | `architecture-<topic>.md` | How the code is put together across features: the stack, the folder layout, access, the API. |
-| **Conventions** | `rules-<area>.md` | How to write code and UI here: `rules-frontend.md`, `rules-backend.md`, `rules-testing.md`. |
+| **Conventions** | `rules-<area>.md` | How to write code and UI here: `rules-frontend.md`, `rules-backend.md`, `rules-brand.md`. The frontend and backend ones start with the stack's rules, kept by baton; the project's own follow under "Project rules". |
 | **Operations** | `runbook.md`, `todo.md` | Things that break and how to fix them; known work that isn't scheduled yet. |
 
 **Feature or core?** A **feature** is something that can be switched off or sold separately. **Core** is what every user gets whatever is switched on: signing in, accounts, notifications, email, billing, admin.

@@ -1,7 +1,7 @@
 {
   "name": "baton",
-  "version": "0.2.0",
-  "description": "A provider-agnostic agent harness for any repository: rules, docs, an orchestrator/implementer/reviewer loop, and adapters for Claude Code, OpenCode, Codex CLI, Cursor, Gemini CLI and GitHub Copilot, generated from one config file.",
+  "version": "0.3.0",
+  "description": "A provider-agnostic agent harness for Next.js, Prisma and Tailwind apps: stack rules, docs, an orchestrator/implementer/reviewer loop, and adapters for Claude Code, OpenCode, Codex CLI, Cursor, Gemini CLI and GitHub Copilot, generated from one config file.",
   "type": "module",
   "bin": {
     "baton": "bin/baton.mjs"

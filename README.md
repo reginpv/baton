@@ -1,8 +1,8 @@
 # baton
 
-One agent harness for every AI coding tool, generated from one config file.
+One agent harness for every AI coding tool, for apps built with **Next.js, Postgres with Prisma, and Tailwind**, generated from one config file.
 
-You write your project's rules, review rubric and docs conventions once. `baton sync` turns them into the files each tool reads: Claude Code, OpenCode, Codex CLI, Cursor, Gemini CLI and GitHub Copilot. It also sets up a three-role loop that works across tools: an **orchestrator** plans and reviews, an **implementer** builds one step at a time, and a **reviewer** checks the result. To change which tool or model plays a role, edit one line and sync again.
+Baton ships the rules for that stack: server actions, caching, Prisma migrations and deletes, Tailwind tokens, forms, page speed. Each project adds its own on top. You write your project's rules, review rubric and docs conventions once. `baton sync` turns them into the files each tool reads: Claude Code, OpenCode, Codex CLI, Cursor, Gemini CLI and GitHub Copilot. It also sets up a three-role loop that works across tools: an **orchestrator** plans and reviews, an **implementer** builds one step at a time, and a **reviewer** checks the result. To change which tool or model plays a role, edit one line and sync again.
 
 ```text
 baton.json ──► baton sync ──► AGENTS.md (managed section)   REVIEW.md   docs/README.md
@@ -10,6 +10,7 @@ baton.json ──► baton sync ──► AGENTS.md (managed section)   REVIEW.m
                                      └─► .claude/  .opencode/  .codex/  .cursor/  .gemini/  .github/prompts/
 ```
 
+- **Built for one stack.** The frontend and backend rules for Next.js, Prisma and Tailwind come with baton and update when baton does. `/setup` reads your code and fills in what's yours: the brand, your helpers' names, the architecture.
 - **Provider-agnostic.** Rules live in `AGENTS.md`, and every tool folder only points back to it, so no rule is written twice.
 - **Pluggable.** Put your own commands and roles in `.baton/`, and they're generated for every tool.
 - **Safe on existing projects.** Sync only touches what it wrote. It won't replace your files unless you pass `--adopt`, and then it keeps a backup.
@@ -40,13 +41,13 @@ git submodule add https://github.com/reginpv/baton .tools/baton
 node .tools/baton/bin/baton.mjs init
 ```
 
-`init` writes `baton.json` and stops. Check `commands.verify` (the one command that runs your whole local gate) and `roles` (which tool and model plays each part). The config has a JSON schema, so VS Code completes and explains every key. Then:
+`init` writes `baton.json` and stops. It notes it if `package.json` lacks Next.js, Prisma or Tailwind. Check `commands.verify` (the one command that runs your whole local gate) and `roles` (which tool and model plays each part). The config has a JSON schema, so VS Code completes and explains every key. Then:
 
 ```bash
 node .tools/baton/bin/baton.mjs sync
 ```
 
-Fill in the seeded `AGENTS.md`, `REVIEW.md` and `docs/rules-*.md`, and commit everything, including `.gitmodules` and `.baton/state.json`.
+Then open your orchestrator's tool and run **`/setup`**. It reads the code (`globals.css`, the root layout, `prisma/schema.prisma`, the route tree, where actions and the UI kit live) and fills in `docs/rules-brand.md`, the "Project rules" in `docs/rules-frontend.md` and `docs/rules-backend.md`, and AGENTS.md's Project and Architecture sections. It asks you only about what the code doesn't settle, and it changes no app code. Read what it wrote, then commit everything, including `.gitmodules` and `.baton/state.json`.
 
 **Teammates** clone with `git clone --recurse-submodules`, or run `git submodule update --init` in an existing clone.
 
@@ -68,7 +69,8 @@ The rest of this README writes `baton …` for `node .tools/baton/bin/baton.mjs 
 | `AGENTS.md` | you, except one section | The rulebook every tool reads. Its "Working with agents" section is managed: the roles, the procedures (Verify, Spec, E2E, Review), git rules, and what stays with the human. |
 | `REVIEW.md` | you (seeded) | The reviewer's rubric: correctness, rules and tests, docs drift, risk areas, house rules. |
 | `docs/README.md` | you (seeded) | How docs are organised: specs with permanent rule IDs, each mapped to a test. |
-| `docs/rules-*.md` | you (seeded) | Stubs for the convention docs named in `docs.rulesDocs`. |
+| `docs/rules-frontend.md`, `docs/rules-backend.md` | you, except one block | The stack's rules in a managed block at the top, updated by every sync. Your own go under "Project rules" and win where the two differ. |
+| `docs/rules-brand.md` | you (seeded) | The brand's tokens, fonts, dark theme, radius and units, with `globals.css` as the source of truth. `/setup` fills it in. |
 | `handover/README.md` | generated | The loop: roles, files, rules for the implementer, one step start to finish. |
 | `handover/DRIVE.md` | generated | The exact prompt (RELAY) and headless command (DRIVE) for your implementer's tool, its deny list, and how to recover a hung run. |
 | `handover/_templates/` | generated | Brief, fix, report and review templates. |
@@ -80,6 +82,7 @@ Each tool gets the same slash commands. Codex has no project commands, so you as
 
 | Command | Who | What it does |
 | --- | --- | --- |
+| `/setup [area]` | orchestrator | Fill in the brand, project rules and architecture docs from the code |
 | `/spec <area>` | anyone | Write or update a spec, with rule IDs and tests |
 | `/verify` | anyone | Run the gate, and report the first failure |
 | `/e2e <specs>` | anyone | Run end-to-end specs (only when `commands.e2e` is set) |
@@ -149,7 +152,7 @@ The orchestrator then runs the implementer (DRIVE), or you paste the prompt (REL
 
 ## The config
 
-A full example, as the `nextjs-prisma` preset writes it:
+A full example, as `init` writes it:
 
 ```jsonc
 {
@@ -174,7 +177,7 @@ A full example, as the `nextjs-prisma` preset writes it:
   "git": { "baseBranch": "dev", "branchPattern": "step-<step>", "commitOnly": true, "coAuthoredBy": false },
   "loop": { "maxFixRounds": 2 },
   "handover": { "dir": "handover", "committed": true },
-  "docs": { "dir": "docs", "rulesDocs": ["docs/rules-frontend.md", "docs/rules-backend.md"] },
+  "docs": { "dir": "docs", "rulesDocs": ["docs/rules-frontend.md", "docs/rules-backend.md", "docs/rules-brand.md"] },
   "review": {
     "riskAreas": ["authentication and sessions", "access control", "billing", "Prisma migrations", "data deletion"],
     "extraChecks": ["**Prisma**: a schema change comes with a hand-written migration; …"]
@@ -200,7 +203,7 @@ A full example, as the `nextjs-prisma` preset writes it:
 | `git` | The base branch, step branch names, `git commit --only` for shared working trees, and Co-Authored-By trailers. |
 | `loop.maxFixRounds` | Fix rounds per step before the orchestrator stops and asks. |
 | `handover.committed` | `true`: the loop is the team's. `false`: it's personal, git-excluded and kept out of AGENTS.md and the tool folders. |
-| `docs.rulesDocs` | The convention docs the reviewer checks against, seeded as stubs if missing. |
+| `docs.rulesDocs` | The convention docs the reviewer checks against. `rules-frontend.md` and `rules-backend.md` get the stack's rules and `rules-brand.md` the brand layout; any other name is seeded as a stub. |
 | `review.riskAreas` | Always reviewed, flagged for a check by hand, and a reason to stop and ask. |
 | `review.extraChecks` | Numbered checks added to a new REVIEW.md. |
 | `humanOnly` | What agents never do. "A fix round past the limit" is added for you. |
@@ -227,9 +230,10 @@ baton sync --adopt      # take them over, with backups in .baton/backup/<time>/
 ```
 
 - **An existing `## Working with agents` section in AGENTS.md** is replaced by the managed one only with `--adopt`. The managed section is generic, so move anything project-specific out of it first: "there is no CI", a special e2e command, a branch flow. Put it in your own sections (Commands, or a "Project rules" section). Another tool's markers right after the section, such as `<!-- BEGIN:nextjs-agent-rules -->`, are left in place.
+- **Existing `docs/rules-frontend.md` and `docs/rules-backend.md`** are left alone until you pass `--adopt`. That puts the stack's rules in a managed block under the title, above what you had, with a backup. Then remove what your sections repeat, or run `/setup` to do it, and keep only what's specific to the project. An existing `docs/rules-brand.md` is never touched.
 - **Existing tool files** (`.claude/commands/*.md`, `.opencode/agents/*.md`, `handover/README.md`) are taken over only with `--adopt`. A file that already matches what sync would write is taken over silently.
 - **JSON settings** (`.claude/settings.json`, `opencode.json`, …) are merged, never replaced. Your entries stay, and baton adds its own. If your rules are spelled differently from the preset's (`git push *` against `git push*`), you'll get both: change the config to match yours.
-- **A personal loop.** If `handover/` is already git-ignored, `init` sets `handover.committed: false`. The loop then stays out of AGENTS.md and the team's tool folders, and baton lists `/handover/` and `/.baton/` in `.git/info/exclude`.
+- **A personal loop.** If `handover/` is git-ignored (even before the folder exists), `init` sets `handover.committed: false`. The loop then stays out of AGENTS.md and the team's tool folders, and baton lists `/handover/` and `/.baton/` in `.git/info/exclude`.
 - **Line endings** are kept: a CRLF file stays CRLF.
 
 ## Your own commands and roles
@@ -260,7 +264,7 @@ Tool-specific extras that don't fit, such as Claude Code skills, can stay in the
 | --- | --- | --- |
 | **Generated** | tool folders, `handover/README.md`, `DRIVE.md`, `_templates/`, `*.drive.json` | Rewritten every sync, and deleted when no longer produced. If one was edited by hand, it's overwritten with a backup and a warning. |
 | **Seeded** | `AGENTS.md`, `REVIEW.md`, `docs/README.md`, `docs/rules-*.md`, `STATUS.md`, `HANDOVER.md`, `plan.md` | Written once if missing, then yours. |
-| **Managed block** | AGENTS.md "Working with agents", `.github/copilot-instructions.md`, `.gitignore`, `.geminiignore`, `.git/info/exclude` | Only the text between `baton:begin` and `baton:end` markers. |
+| **Managed block** | AGENTS.md "Working with agents", the stack rules in `docs/rules-frontend.md` and `docs/rules-backend.md`, `.github/copilot-instructions.md`, `.gitignore`, `.geminiignore`, `.git/info/exclude` | Only the text between `baton:begin` and `baton:end` markers. |
 | **Merged JSON** | `.claude/settings.json`, `.mcp.json`, `opencode.json`, `.cursor/cli.json`, `.cursor/mcp.json`, `.gemini/settings.json` | Only the entries baton added. Entries it no longer wants are removed, and yours stay. |
 
 `.baton/state.json` records what sync wrote, so it can tell its files and entries from yours. Commit it.
@@ -287,7 +291,7 @@ Known limits:
 ## Commands
 
 ```text
-baton init [dir] [--preset generic|nextjs-prisma] [--force]
+baton init [dir] [--force]
 baton sync [dir] [--dry-run] [--adopt]
 baton check [dir]          exit 1 when generated files are out of date
 baton docs-check [dir]     exit 1 on broken links, or spec rules with no test or reason
@@ -313,7 +317,7 @@ When the project has no `docs:check` script, `commands.docsCheck` is `<commands.
 
 **How do I update a project when the template improves?** Run `git submodule update --remote .tools/baton` (or pull your global clone), then run `baton sync` in the project. Generated files and managed blocks update; seeded files and your own entries don't.
 
-**Can I change the built-in wording?** Yes. Override a role or command in `.baton/`, or fork the template and edit `core/`, `roles/` and `commands/`. They're plain markdown with `{{placeholders}}`.
+**Can I change the built-in wording?** Yes. Override a role or command in `.baton/`. A stack rule your project does differently goes under "Project rules", naming the rule it replaces. Or fork the template and edit `core/` (the stack rules are in `core/stack/`), `roles/` and `commands/`. They're plain markdown with `{{placeholders}}`.
 
 ## Developing the template
 
@@ -322,8 +326,9 @@ bin/baton.mjs          the CLI
 lib/                     config and context (config.mjs), file ownership (plan.mjs), sync, init, docs-check, permissions
 adapters/                one file per tool: emit() writes its files, headless() describes its unattended run
 core/                    AGENTS.md, REVIEW.md, docs and handover templates
+core/stack/              the stack's frontend and backend rules (the managed blocks)
 roles/, commands/        the built-in roles and slash commands
-presets/                 starting configs for `baton init`
+presets/                 the starting config for `baton init`
 schema/                  the config's JSON schema
 test/                    node:test suite
 ```

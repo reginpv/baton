@@ -275,6 +275,74 @@ describe('sync', () => {
   });
 });
 
+describe('stack rules', () => {
+  const STACK_PKG = { ...PKG, dependencies: { ...PKG.dependencies, tailwindcss: '4' } };
+
+  test('the convention docs are seeded with the stack rules, and a project edit outside the block survives a sync', () => {
+    const d = project({ 'package.json': STACK_PKG });
+    init(d);
+    sync(d);
+    for (const area of ['frontend', 'backend']) {
+      const doc = read(d, `docs/rules-${area}.md`);
+      assert.match(doc, new RegExp(`<!-- baton:begin stack-${area} -->\\n## `));
+      assert.match(doc, /\n## Project rules\n/);
+    }
+    assert.match(read(d, 'docs/rules-backend.md'), /Server actions are public endpoints/);
+    assert.match(read(d, 'docs/rules-frontend.md'), /Styling with Tailwind/);
+    assert.match(read(d, 'docs/rules-brand.md'), /## Brand tokens/);
+    assert.doesNotMatch(read(d, 'docs/rules-brand.md'), /baton:begin/);
+    assert.match(read(d, 'docs/README.md'), /\| \[rules-brand\.md\]\(rules-brand\.md\) \| Conventions \| Tokens/);
+
+    const own = read(d, 'docs/rules-backend.md').replace('## Project rules\n', '## Project rules\n\n- Actions live in `src/lib/actions/`.\n');
+    write(d, 'docs/rules-backend.md', own.replace('## Reads\n', '## Reads\n\n- edited inside the block\n'));
+    sync(d);
+    const after = read(d, 'docs/rules-backend.md');
+    assert.match(after, /Actions live in `src\/lib\/actions\/`/);
+    assert.doesNotMatch(after, /edited inside the block/);
+    assert.equal(sync(d).changes.length, 0);
+    assert.equal(docsCheck(d).errors.length, 0);
+  });
+
+  test("a rules doc baton didn't write is left alone, and --adopt puts the stack rules under its title", () => {
+    const mine = '# Backend rules: ours\n\n## File location\n\n- Actions live in `src/lib/actions/`.\n';
+    const d = project({ 'package.json': STACK_PKG, 'docs/rules-backend.md': mine });
+    init(d);
+    const r = sync(d);
+    assert.equal(read(d, 'docs/rules-backend.md'), mine);
+    assert.ok(r.notes.some((n) => n.path === 'docs/rules-backend.md' && n.level === 'warn'));
+    sync(d, { adopt: true });
+    const doc = read(d, 'docs/rules-backend.md');
+    assert.match(doc, /^# Backend rules: ours\n\n<!-- baton:begin stack-backend -->\n/);
+    assert.match(doc, /<!-- baton:end stack-backend -->\n\n## File location\n\n- Actions live/);
+    const backups = readdirSync(join(d, '.baton', 'backup'));
+    assert.equal(read(d, join('.baton', 'backup', backups[0], 'docs/rules-backend.md')), mine);
+    assert.equal(sync(d).changes.length, 0);
+  });
+
+  test('/setup goes to every tool that has commands', () => {
+    const d = project({ 'package.json': STACK_PKG });
+    init(d);
+    sync(d);
+    assert.match(read(d, '.claude/commands/setup.md'), /docs only/);
+    for (const f of ['.opencode/commands/setup.md', '.cursor/commands/setup.md', '.gemini/commands/setup.toml', '.github/prompts/setup.prompt.md']) {
+      assert.ok(existsSync(join(d, f)), f);
+    }
+    assert.match(read(d, 'AGENTS.md'), /`\/setup` fills in the brand/);
+  });
+
+  test('init names the parts of the stack the project lacks', () => {
+    assert.deepEqual(init(project({ 'package.json': STACK_PKG })).notes.filter((n) => /written for/.test(n)), []);
+    const { notes } = init(project({ 'package.json': { name: 'x', scripts: { verify: 'x' }, dependencies: { next: '16' } } }));
+    assert.ok(notes.some((n) => /no Prisma or Tailwind/.test(n)), notes.join('\n'));
+  });
+
+  test('an ignored handover folder makes the loop personal even before the folder exists', () => {
+    const d = project({ 'package.json': STACK_PKG, '.gitignore': '/handover/\n' });
+    init(d);
+    assert.equal(config(d).handover.committed, false);
+  });
+});
+
 describe('docs-check', () => {
   test('passes on the seeded docs', () => {
     const d = project({ 'package.json': PKG });
