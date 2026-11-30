@@ -44,7 +44,7 @@ git submodule add https://github.com/reginpv/baton .tools/baton
 node .tools/baton/bin/baton.mjs init
 ```
 
-`init` writes `baton.json` and stops. It notes it if `package.json` lacks Next.js, Prisma or Tailwind. It also points `db.envFile` at the env file that sets `DATABASE_URL`, so agents can query the database without seeing the URL ([Secrets and the database](#secrets-and-the-database)).
+`init` writes `baton.json`, adds baton's scripts to `package.json` (below), and stops. It notes it if `package.json` lacks Next.js, Prisma or Tailwind. It also points `db.envFile` at the env file that sets `DATABASE_URL`, so agents can query the database without seeing the URL ([Secrets and the database](#secrets-and-the-database)).
 
 **Keep your tools out of `.tools/`.** baton's own files sit inside your project now, so Jest or Vitest would run its tests, ESLint would lint it, and Tailwind would scan it for class names. `init` names each config it finds and what to add:
 
@@ -55,13 +55,26 @@ node .tools/baton/bin/baton.mjs init
 | ESLint | `'.tools/**'` to `ignores` |
 | Tailwind | `@source not "../../.tools";` after `@import 'tailwindcss'` in `src/app/globals.css` (the path is from that file) |
 
+That `node …` line is the only one you type. From then on, use the scripts `init` added (with `pnpm run`, `yarn` or `bun run` if that's your package manager):
+
+| Script | Runs |
+| --- | --- |
+| `npm run baton:sync` | `baton sync`. Add `-- --dry-run` to see what it would write. |
+| `npm run baton:setup` | `baton setup`, which syncs first when needed |
+| `npm run baton:check` | `baton check` |
+| `npm run baton:docs-check` | `baton docs-check` |
+| `npm run baton:db -- read '<SQL>'` | `baton db` |
+| `npm run baton -- <command>` | anything else |
+
+A script your project already has under one of those names is left alone. The scripts are for people: the generated files tell agents to run baton by its path, because the permission rules (such as approving every `db write`) match that exact command.
+
 Then check `commands.verify` (the one command that runs your whole local gate) and `roles` (which tool and model plays each part). The config has a JSON schema, so VS Code completes and explains every key. Then:
 
 ```bash
-node .tools/baton/bin/baton.mjs sync
+npm run baton:setup
 ```
 
-Then run **`node .tools/baton/bin/baton.mjs setup`**. It starts the tool, model and effort set in `roles.setup` (Claude Code on Opus at high effort, unless you change it) and runs `/setup` there. You can also run `/setup` yourself in any tool. It reads the code (`globals.css`, the root layout, `prisma/schema.prisma`, the route tree, where actions and the UI kit live) and fills in `docs/rules-brand.md`, the "Project rules" in `docs/rules-frontend.md` and `docs/rules-backend.md`, and AGENTS.md's Project, Architecture and Local development sections. It asks you only about what the code doesn't settle, and it changes no app code. Read what it wrote, then commit everything, including `.gitmodules` and `.baton/state.json`.
+It syncs first, which writes the files in [What you get](#what-you-get), then starts the tool, model and effort set in `roles.setup` (Claude Code on Opus at high effort, unless you change it) and runs `/setup` there. You can also run `/setup` yourself in any tool. It reads the code (`globals.css`, the root layout, `prisma/schema.prisma`, the route tree, where actions and the UI kit live) and fills in `docs/rules-brand.md`, the "Project rules" in `docs/rules-frontend.md` and `docs/rules-backend.md`, and AGENTS.md's Project, Architecture and Local development sections. It asks you only about what the code doesn't settle, and it changes no app code. Read what it wrote, then commit everything, including `.gitmodules`, `package.json` and `.baton/state.json`.
 
 **Teammates** clone with `git clone --recurse-submodules`, or run `git submodule update --init` in an existing clone.
 
@@ -69,12 +82,12 @@ Then run **`node .tools/baton/bin/baton.mjs setup`**. It starts the tool, model 
 
 ```bash
 git submodule update --remote .tools/baton
-node .tools/baton/bin/baton.mjs sync
+npm run baton:sync
 ```
 
 `init` records how you ran it in `commands.baton`, so the generated `AGENTS.md`, `REVIEW.md` and `handover/` files tell people and agents to run `node .tools/baton/bin/baton.mjs sync` and `… docs-check`, not a global `baton`.
 
-The rest of this README writes `baton …` for `node .tools/baton/bin/baton.mjs …`. To make it shorter, add `"baton": "node .tools/baton/bin/baton.mjs"` to your `package.json` scripts and run `npm run baton -- sync`. If you'd rather install it once for all projects, clone the repo and `npm link` it, and `baton` is on your PATH.
+The rest of this README writes `baton …` for `npm run baton:…` (or `node .tools/baton/bin/baton.mjs …`). If you'd rather install it once for all projects, clone the repo and `npm link` it, and `baton` is on your PATH. `init` adds no scripts then.
 
 ## What you get
 
@@ -345,7 +358,7 @@ Tool-specific extras that don't fit, such as Claude Code skills, can stay in the
 | --- | --- | --- |
 | **Generated** | tool folders, `handover/README.md`, `DRIVE.md`, `_templates/`, `*.drive.json` | Rewritten every sync, and deleted when no longer produced. If one was edited by hand, it's overwritten with a backup and a warning. |
 | **Seeded** | `AGENTS.md`, `REVIEW.md`, `docs/README.md`, `docs/rules-*.md`, `STATUS.md`, `HANDOVER.md`, `plan.md`, and the host's files ([Deploying](#deploying)) | Written once if missing, then yours. |
-| **Managed block** | AGENTS.md "Working with agents", the stack rules in `docs/rules-frontend.md` and `docs/rules-backend.md`, `.github/copilot-instructions.md`, `.gitignore`, `.geminiignore`, `.git/info/exclude` | Only the text between `baton:begin` and `baton:end` markers. |
+| **Managed block** | AGENTS.md "Working with agents", the stack rules in `docs/rules-frontend.md` and `docs/rules-backend.md`, `.github/copilot-instructions.md`, `.gitignore`, `.geminiignore`, `.git/info/exclude` | Only the text between `baton:begin` and `baton:end` markers. If that text was edited by hand since the last sync, it's still replaced, but the file is backed up first and sync warns. Put project rules under "Project rules", outside the markers. |
 | **Merged JSON** | `.claude/settings.json`, `.mcp.json`, `opencode.json`, `.cursor/cli.json`, `.cursor/mcp.json`, `.gemini/settings.json` | Only the entries baton added. Entries it no longer wants are removed, and yours stay. |
 
 `.baton/state.json` records what sync wrote, so it can tell its files and entries from yours. Commit it.
@@ -374,7 +387,7 @@ Known limits:
 ```text
 baton init [dir] [--force]
 baton sync [dir] [--dry-run] [--adopt]
-baton setup [dir] [--print]  start roles.setup's tool, model and effort on /setup
+baton setup [dir] [--print]  sync if needed, then start roles.setup's tool, model and effort on /setup
 baton check [dir]          exit 1 when generated files are out of date
 baton docs-check [dir]     exit 1 on broken links, or spec rules with no test or reason
 baton db read '<SQL>'      one statement, read-only, always rolled back (run from the project root)

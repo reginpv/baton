@@ -56,15 +56,15 @@ Wrote …/shop/baton.json.
   note    src/app/globals.css: add `@source not "../../.tools";` after the Tailwind import, or Tailwind scans baton's files for class names
   note    Vercel config found: unattended runs may not run `vercel*` (permissions.unattended.deny)
   note    agents' `node .tools/baton/bin/baton.mjs db` uses the database in .env.local (the first env file that sets DATABASE_URL): change db.envFile if that's not your local one
+  note    added the "baton", "baton:sync", "baton:check", "baton:setup", "baton:docs-check", "baton:db" scripts to package.json: commit them with baton.json
 
 Next:
   1. Read and edit baton.json: the roles and models, the commands, the risk areas, the deny rules, the database.
-  2. node .tools/baton/bin/baton.mjs sync --dry-run   to see what it will write
-  3. node .tools/baton/bin/baton.mjs sync
-  4. node .tools/baton/bin/baton.mjs setup   fills in the brand, the project rules and the architecture from your code (roles.setup picks the tool and model)
+  2. npm run baton:sync -- --dry-run   to see what it will write (optional)
+  3. npm run baton:setup   syncs, then fills in the brand, the project rules and the architecture from your code (roles.setup picks the tool and model)
 ```
 
-`init` read `package.json` for the commands (`dev:docker` became `commands.dev`), found `vercel.json` and kept `vercel` out of unattended runs, set the main branch to `main` and the base branch to `dev` (main changes only through a pull request from dev), and found that `.env.local` holds `DATABASE_URL`. It checked only that the variable is there, and printed nothing from the file. It wrote `baton.json` and stopped, so you can read it before anything else is written.
+`init` read `package.json` for the commands (`dev:docker` became `commands.dev`), found `vercel.json` and kept `vercel` out of unattended runs, set the main branch to `main` and the base branch to `dev` (main changes only through a pull request from dev), and found that `.env.local` holds `DATABASE_URL`. It checked only that the variable is there, and printed nothing from the file. It wrote `baton.json`, added `baton:sync`, `baton:setup` and the other scripts to `package.json`, and stopped, so you can read the config before anything else is written. That `node …` line is the last one you type: from here on it's `npm run baton:…`.
 
 baton's own files now sit inside the project, so keep your tools out of `.tools/`. Otherwise Jest or Vitest runs baton's tests, ESLint lints it, and Tailwind scans it for class names. `init` names each config it finds. For the sample, that's Tailwind, so `src/app/globals.css` gets one line:
 
@@ -112,8 +112,8 @@ With Jest, add `'<rootDir>/.tools/'` to `testPathIgnorePatterns`. With ESLint, a
 ## 3. Generate the files
 
 ```bash
-node .tools/baton/bin/baton.mjs sync --dry-run    # list what it would write
-node .tools/baton/bin/baton.mjs sync
+npm run baton:sync -- --dry-run    # list what it would write
+npm run baton:sync
 ```
 
 ```text
@@ -135,25 +135,25 @@ handover/                     the loop: README, DRIVE.md, STATUS.md, plan.md, te
 Each tool folder only points back to `AGENTS.md`, so a rule is never written twice. A second `sync` changes nothing, and two checks confirm the state:
 
 ```text
-$ node .tools/baton/bin/baton.mjs sync
+$ npm run -s baton:sync
 Everything is up to date.
-$ node .tools/baton/bin/baton.mjs check
+$ npm run -s baton:check
 baton check: generated files are up to date.
-$ node .tools/baton/bin/baton.mjs docs-check
+$ npm run -s baton:docs-check
 docs-check: 16 files, no problems.
 ```
 
-Commit everything, including `.gitmodules` and `.baton/state.json`. Put `baton check` in CI, so a config change without a sync fails the build.
+Commit everything, including `.gitmodules`, `package.json` and `.baton/state.json`. Put `baton check` in CI, so a config change without a sync fails the build.
 
 ## 4. Fill in the docs: `baton setup`
 
 ```text
-$ node .tools/baton/bin/baton.mjs setup
+$ npm run -s baton:setup
 Setup runs on Claude Code (claude-opus-5-5, high effort):
   claude --model claude-opus-5-5 --effort high /setup
 ```
 
-This opens the setup role's tool, model and effort on `/setup`. You can also type `/setup` in any tool yourself. It reads `globals.css`, the root layout, the schema, the routes and where actions and the UI kit live. It writes docs only, and asks you about what the code doesn't settle. Its report from the sample, trimmed:
+This opens the setup role's tool, model and effort on `/setup`. Had you skipped step 3, it would have synced first. You can also type `/setup` in any tool yourself. It reads `globals.css`, the root layout, the schema, the routes and where actions and the UI kit live. It writes docs only, and asks you about what the code doesn't settle. Its report from the sample, trimmed:
 
 ```text
 What I filled in
@@ -388,7 +388,7 @@ Change only the role in `baton.json`. To move the implementer to OpenCode with a
 ```
 
 ```text
-$ node .tools/baton/bin/baton.mjs sync --dry-run
+$ npm run -s baton:sync -- --dry-run
   update  AGENTS.md
   update  handover/README.md
   update  handover/DRIVE.md
@@ -470,7 +470,7 @@ Some limits:
 ```bash
 git -C .tools/baton fetch --tags
 git -C .tools/baton checkout v0.7.0        # the release you want; or: git submodule update --remote .tools/baton
-node .tools/baton/bin/baton.mjs sync
+npm run baton:sync
 git add .tools/baton && git commit -m "baton 0.7.0"
 ```
 
