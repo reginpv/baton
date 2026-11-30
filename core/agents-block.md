@@ -42,14 +42,22 @@ Always have the reviewer look at a change that touches {{riskAreasInline}}. A sp
 
 Fill in this project's docs from its code: once after the first sync, and again after a large change. It runs as the setup role, {{roles.setup.label}}: `{{batonCmd}} setup` starts it, or run `/setup` in that tool. It writes docs only, never app code. Write down only what the code shows: never invent a rule, a token, a path or a name. Where the code doesn't settle something, ask the human, one question at a time, with your recommendation first.
 
-1. **Read the project.** `package.json`, `next.config.*`, `components.json`, the root layout and `globals.css` (under `src/app/` or `app/`), `prisma/schema.prisma`, the route tree, and the folders that hold server actions, the UI kit, hooks and stores. Read every doc under `{{docs.dir}}/` before writing one.
+1. **Read the project.** `package.json` and its scripts, `docker-compose.yml`, `next.config.*`, `components.json`, the root layout and `globals.css` (under `src/app/` or `app/`), `prisma/schema.prisma`, the route tree, and the folders that hold server actions, the UI kit, hooks and stores. Read every doc under `{{docs.dir}}/` before writing one.
 2. **Brand** (`{{docs.dir}}/rules-brand.md`). From `globals.css`: every `--brand-*` token with its light value, what it's for and its utility; the status colour sets; the shadcn token layer, if any; how the dark theme is switched on and what has a dark value; the fonts and how they load; the type and radius scales; the units and their px exceptions; and the hard-coded colours that stay on purpose. Replace each "_To fill in_" note. Ask what a colour is for when its name doesn't say.
 3. **Project rules** (the "Project rules" section of `{{docs.dir}}/rules-frontend.md` and `{{docs.dir}}/rules-backend.md`). The project's own names for what the stack rules describe: where actions live, the access guards, the exact result type, the shared schema module, the session helper, the error logger, the audit log, the toast hook and action wrapper, the UI kit, which models soft-delete, the public-ID scheme. Add the rules the code clearly follows that the stack rules don't cover. Where the project deliberately does something else, write it there and name the stack rule it replaces. Remove what only repeats a stack rule. Never edit between the `baton:begin` and `baton:end` markers.
-4. **This file.** Fill in "Project" and "Architecture" where they still say "_To fill in_": what the project is and who uses it; the main folders, the data model in a few lines, how a request flows. Put the detail in `{{docs.dir}}/architecture-<topic>.md` and link it.
+4. **This file.** Fill in "Project" and "Architecture" where they still say "_To fill in_": what the project is and who uses it; the main folders, the data model in a few lines, how a request flows. Put the detail in `{{docs.dir}}/architecture-<topic>.md` and link it. Add a "Local development" section: how to start it (the dev scripts), the Docker services and their host ports, which env file each way of running loads (by file name only, never its contents), and how to migrate and seed a fresh database. Where the project differs from "Local development" in the backend rules, say so in "Project rules" there.
 5. **The docs index.** In `{{docs.dir}}/README.md`, list every doc, and add each spec's prefix to "Rule prefixes". Specs are `feature-<name>.md` (can be switched off or sold separately) or `core-<name>.md` (every user gets it).
 6. Run `{{docsCheckCmd}}` and fix every error. Report what you filled in, what you asked, and what's still open.
 
 {{loopSection}}
+### Secrets
+
+Whatever you read or print goes into the chat, and from there to the model's provider. So never read, print, search or copy a `.env*` file, and never print environment variables (`env`, `printenv`, `echo $VAR`, a dump of `process.env`). If a task needs a secret's value, stop and ask the human. Never write a secret into code, a doc, a commit or a handover file.
+
+### Database
+
+{{dbProcedure}}
+
 ### Git
 
 - Branch off `{{git.baseBranch}}`. Never commit to it directly.

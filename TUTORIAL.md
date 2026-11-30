@@ -2,7 +2,7 @@
 
 This walks one small project from no harness to a feature built, reviewed and ready for you to merge. You'll add baton, choose who plays each role, generate the files, let `/setup` fill in the docs from the code, then take one feature, refunds, through spec, plan, brief, build and review.
 
-Every command and output here comes from a real run on a sample shop with baton 0.4. Long outputs are trimmed (`…`). Your agents will word things differently, but the steps, the files and what they ask of you are the same.
+Every command and output here comes from a real run on a sample shop. Steps 1–3 and 7 were run with baton 0.5, the rest with baton 0.4. Long outputs are trimmed (`…`). Your agents will word things differently, but the steps, the files and what they ask of you are the same.
 
 **You need:** Node.js 20 or later, git, a Next.js app with Prisma and Tailwind, and at least one coding tool. This run uses Claude Code for every role; [step 6](#6-switch-a-role-to-another-tool-or-model) moves the implementer to OpenCode.
 
@@ -15,15 +15,19 @@ Every command and output here comes from a real run on a sample shop with baton 
 5. [Fill in the docs: `baton setup`](#4-fill-in-the-docs-baton-setup)
 6. [Build a feature](#5-build-a-feature)
 7. [Switch a role to another tool or model](#6-switch-a-role-to-another-tool-or-model)
-8. [Update baton](#7-update-baton)
-9. [What to remember](#what-to-remember)
+8. [Ask about the data](#7-ask-about-the-data)
+9. [Update baton](#8-update-baton)
+10. [What to remember](#what-to-remember)
 
 ## The sample
 
 A small shop: customers see their orders, and staff can cancel one. It has what baton expects to find:
 
 ```text
-package.json                 next 16, react 19, @prisma/client 7, tailwindcss 4, zod 4
+package.json                 next 16, react 19, @prisma/client 7 with pg, tailwindcss 4, zod 4
+                             "dev:docker": "docker compose up -d --wait && next dev"
+docker-compose.yml           Postgres 18 for local development, on port 5442
+.env.local                   DATABASE_URL for that Postgres (git-ignored)
 prisma/schema.prisma         User, Product, Order, OrderItem
 src/app/globals.css          brand tokens in @theme and :root, a .dark block
 src/app/layout.tsx           Inter and Fraunces through next/font
@@ -42,7 +46,7 @@ Add baton as a submodule, pin a release, and run `init`:
 
 ```bash
 git submodule add https://github.com/reginpv/baton .tools/baton
-git -C .tools/baton checkout v0.4.2
+git -C .tools/baton checkout v0.5.0
 node .tools/baton/bin/baton.mjs init
 ```
 
@@ -51,15 +55,16 @@ Wrote …/shop/baton.json.
   note    package.json has no "test:e2e" script: add one, or change commands.e2e
   note    src/app/globals.css: add `@source not "../../.tools";` after the Tailwind import, or Tailwind scans baton's files for class names
   note    Vercel config found: unattended runs may not run `vercel*` (permissions.unattended.deny)
+  note    agents' `node .tools/baton/bin/baton.mjs db` uses the database in .env.local (the first env file that sets DATABASE_URL): change db.envFile if that's not your local one
 
 Next:
-  1. Read and edit baton.json: the roles and models, the commands, the risk areas, the deny rules.
+  1. Read and edit baton.json: the roles and models, the commands, the risk areas, the deny rules, the database.
   2. node .tools/baton/bin/baton.mjs sync --dry-run   to see what it will write
   3. node .tools/baton/bin/baton.mjs sync
   4. node .tools/baton/bin/baton.mjs setup   fills in the brand, the project rules and the architecture from your code (roles.setup picks the tool and model)
 ```
 
-`init` read `package.json` for the commands, found `vercel.json` and kept `vercel` out of unattended runs, and set the base branch to `main`. It wrote `baton.json` and stopped, so you can read it before anything else is written.
+`init` read `package.json` for the commands (`dev:docker` became `commands.dev`), found `vercel.json` and kept `vercel` out of unattended runs, set the base branch to `main`, and found that `.env.local` holds `DATABASE_URL`. It checked only that the variable is there, and printed nothing from the file. It wrote `baton.json` and stopped, so you can read it before anything else is written.
 
 baton's own files now sit inside the project, so keep your tools out of `.tools/`. Otherwise Jest or Vitest runs baton's tests, ESLint lints it, and Tailwind scans it for class names. `init` names each config it finds. For the sample, that's Tailwind, so `src/app/globals.css` gets one line:
 
@@ -84,10 +89,12 @@ With Jest, add `'<rootDir>/.tools/'` to `testPathIgnorePatterns`. With ESLint, a
     "setup":        { "tool": "claude", "model": "claude-opus-5-5", "effort": "high" }
   },
   "commands": {
+    "dev": "npm run dev:docker",                // the local database and dev server; only you run it
     "verify": "npm run verify",                 // the whole local gate; sync refuses to run without it
     "e2e": "",                                  // no Playwright yet, so the E2E procedure is left out
     "e2eOne": ""
   },
+  "db": { "envFile": ".env.local", "urlVar": "DATABASE_URL" },
   "review": {
     "riskAreas": ["authentication and sessions", "access control", "payments and refunds", "email",
                   "Prisma migrations", "data deletion", "the UI kit and design tokens"]
@@ -98,7 +105,9 @@ With Jest, add `'<rootDir>/.tools/'` to `testPathIgnorePatterns`. With ESLint, a
 - **Each role** has its own `tool`, `model` and `effort`. The orchestrator plans and reviews, the implementer builds one step at a time, the reviewer reads changes and edits nothing, and setup fills in the docs. They can be four different tools, from different providers.
 - **`mode: "drive"`** means the orchestrator runs the implementer headless and reads its report. `relay` means you paste the prompt into the implementer's tool yourself. `subagent` means it runs inside the orchestrator's own tool.
 - **`riskAreas`** are always reviewed, and they're a reason for an agent to stop and ask. This shop takes payments, so "payments and refunds" replaces the preset's "billing".
-- **The deny lists** under `permissions` are what agents may never run. The preset already keeps pushes, merges, migrations and `.env` files away from unattended runs.
+- **The deny lists** under `permissions` are what agents may never run. The preset already keeps pushes, merges and migrations away from unattended runs, and `.env` files away from every agent.
+- **`commands.dev`** starts the local database and the dev server, `npm run dev:docker` by baton's backend rules. Only you run it. When the database is down, agents ask you to start it.
+- **`db`** names the env file and variable that hold the database URL. `init` takes the env file the dev script loads (`dotenv -e …`), or else the first of `.env.local`, `.env.development.local`, `.env.development` and `.env` that sets `DATABASE_URL`, and says which it chose. The sample's `dev:docker` loads no file of its own (Next.js reads `.env.local`), so it's `.env.local`. [Step 7](#7-ask-about-the-data) puts it to use.
 
 ## 3. Generate the files
 
@@ -257,7 +266,7 @@ The orchestrator settles what step 1 still needs from you, writes `handover/1/br
 
 ### 5.4 What only you do
 
-The agents never push, merge, install packages, apply migrations or commit files that aren't theirs. In the sample, the first implementer run showed what happens when the human steps are skipped. It checked the brief's "Before you start" list, built nothing, and said why:
+The agents never push, merge, install packages, apply migrations, change data without your yes, or commit files that aren't theirs. In the sample, the first implementer run showed what happens when the human steps are skipped. It checked the brief's "Before you start" list, built nothing, and said why:
 
 ```markdown
 ## Why I stopped
@@ -287,7 +296,7 @@ claude -p "Read AGENTS.md, handover/README.md, handover/STATUS.md and handover/1
   --permission-mode acceptEdits --output-format json > handover/1/implementer-0.json
 ```
 
-`claude.drive.json` holds what an unattended run may and may not do: your commands and `permissions.unattended`, with pushes, merges and migrations denied. In `relay` mode you paste the prompt from `DRIVE.md` into the implementer's tool instead.
+`claude.drive.json` holds what an unattended run may and may not do: your commands and `permissions.unattended`, with pushes, merges, migrations, `.env` files and database writes denied. In `relay` mode you paste the prompt from `DRIVE.md` into the implementer's tool instead.
 
 The implementer branches, builds, runs the gate, commits, and writes `handover/1/report.md`:
 
@@ -396,13 +405,73 @@ OPENCODE_DISABLE_PROJECT_CONFIG=1 OPENCODE_CONFIG="…/handover/opencode.drive.j
 
 Nothing else changes: the spec, the plan, the brief and the rules don't depend on who plays a role. Effort works the same way for every role. Claude Code takes `--effort`, OpenCode a model variant (`#high`) and Codex `model_reasoning_effort`. Cursor, Gemini and Copilot have no setting, so sync warns and leaves it out.
 
-## 7. Update baton
+## 7. Ask about the data
+
+Agents can query the database and change data for you. They never see `DATABASE_URL`, because baton reads it from `.env.local` itself. The database is the local one in Docker. Starting it is yours to do:
+
+```bash
+npm run dev:docker      # docker compose up -d --wait, then next dev
+```
+
+Then ask in plain words, in any tool: "How many orders came in this week, by status?" The agent writes the SQL and runs it with `baton db read`. A read runs in a read-only transaction that is always rolled back, so it runs without asking:
+
+```text
+$ node .tools/baton/bin/baton.mjs db read 'select status, count(*), sum("totalCents") as cents from "Order" where "createdAt" >= current_date - 7 group by status order by status'
+-- localhost:5442/shop, read-only, rolled back: SELECT, 2 rows
+{"status":"PENDING","count":"1","cents":"2400"}
+{"status":"PAID","count":"3","cents":"9600"}
+```
+
+The output names the database by host, port and name only, never the user or the password. Next: "Cancel Ben's pending order." AGENTS.md has the agent check with a read first, then say what the write will change:
+
+```text
+$ node .tools/baton/bin/baton.mjs db read 'select o.id, o.status, o."totalCents" from "Order" o join "User" u on u.id = o."userId" where u.email = $$ben@example.com$$ and o.status = $$PENDING$$'
+-- localhost:5442/shop, read-only, rolled back: SELECT, 1 row
+{"id":"a1d40000-0000-4000-8000-000000000003","status":"PENDING","totalCents":2400}
+```
+
+`$$…$$` is how Postgres writes text with no quotes to escape, which keeps the whole statement inside one pair of single quotes. The write itself is `baton db write`. Claude Code stops and shows you that exact command, and it runs only once you say yes:
+
+```text
+$ node .tools/baton/bin/baton.mjs db write 'update "Order" set status = $$CANCELLED$$ where id = $$a1d40000-0000-4000-8000-000000000003$$ and status = $$PENDING$$ returning id, status'
+-- localhost:5442/shop, committed: UPDATE, 1 row
+{"id":"a1d40000-0000-4000-8000-000000000003","status":"CANCELLED"}
+```
+
+A write sent as a read fails in Postgres. The read-only transaction refuses it:
+
+```text
+$ node .tools/baton/bin/baton.mjs db read 'delete from "Order" where status = $$CANCELLED$$'
+baton: cannot execute DELETE in a read-only transaction (on localhost:5442/shop)
+```
+
+Every run, including the ones that failed, goes into `.baton/db-audit.log`, which git ignores. `baton db log` shows the latest:
+
+```text
+$ node .tools/baton/bin/baton.mjs db log
+2026-11-30T11:23:06.710Z  read   localhost:5442/shop  SELECT 2
+    select status, count(*), sum("totalCents") as cents from "Order" where "createdAt" >= current_date - 7 group by status order by status
+2026-11-30T11:23:06.892Z  read   localhost:5442/shop  SELECT 1
+    select o.id, o.status, o."totalCents" from "Order" o join "User" u on u.id = o."userId" where u.email = $$ben@example.com$$ and o.status = $$PENDING$$
+2026-11-30T11:23:07.081Z  write  localhost:5442/shop  UPDATE 1
+    update "Order" set status = $$CANCELLED$$ where id = $$a1d40000-0000-4000-8000-000000000003$$ and status = $$PENDING$$ returning id, status
+2026-11-30T11:23:07.298Z  read   localhost:5442/shop  FAILED: cannot execute DELETE in a read-only transaction
+    delete from "Order" where status = $$CANCELLED$$
+```
+
+Some limits:
+
+- **Writes go only to this machine.** If `.env.local` pointed at a shared or production database, `baton db write` would refuse to change it, and log the refusal. Set `db.allowRemoteWrites` in `baton.json` only if you mean to write there.
+- **Unattended runs can read but not write.** Writes are denied in them.
+- **Cursor and Gemini can't ask**, so they're denied writes in every session.
+
+## 8. Update baton
 
 ```bash
 git -C .tools/baton fetch --tags
-git -C .tools/baton checkout v0.5.0        # the release you want; or: git submodule update --remote .tools/baton
+git -C .tools/baton checkout v0.6.0        # the release you want; or: git submodule update --remote .tools/baton
 node .tools/baton/bin/baton.mjs sync
-git add .tools/baton && git commit -m "baton 0.5.0"
+git add .tools/baton && git commit -m "baton 0.6.0"
 ```
 
 Sync updates what baton owns: the managed sections, the stack rules in their block, the tool folders and the loop's templates. It leaves your docs, your "Project rules" and your own config entries alone.
@@ -412,5 +481,6 @@ Sync updates what baton owns: the managed sections, the stack rules in their blo
 - **`baton.json` is the one place to change things.** Edit it and run `sync`. Never edit a generated file or the text between `baton:begin` and `baton:end`: the next sync overwrites it, keeping a backup.
 - **Your rules go under "Project rules"** in the rules docs, and they win where they differ from a stack rule. Name the stack rule they replace.
 - **`STATUS.md` says what's waiting on you.** Decisions, branches, installs, migrations, pushes and merges are yours.
+- **Agents never see a secret.** They can't read `.env` files, and `baton db` reads the database URL itself. Each write needs your yes, and every query is logged.
 - **A stopped run isn't a failure.** An agent that can't meet its brief stops and says why, rather than guessing.
 - **Any tool, any model, per role.** The stack is fixed: Next.js, Prisma, Tailwind. The rest is yours to choose.

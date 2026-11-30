@@ -1,6 +1,6 @@
 {
   "name": "baton",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "A provider-agnostic agent harness for Next.js, Prisma and Tailwind apps: stack rules, docs, an orchestrator/implementer/reviewer loop, and adapters for Claude Code, OpenCode, Codex CLI, Cursor, Gemini CLI and GitHub Copilot, generated from one config file.",
   "type": "module",
   "bin": {

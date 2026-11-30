@@ -80,6 +80,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "dev": { "type": "string", "description": "Starts the local database and the dev server, e.g. `npm run dev:docker`. Only the human runs it: it's denied in unattended runs and never allowed for agents. Agents ask for it when the database is down." },
         "verify": { "type": "string", "description": "Required. The one command that runs the whole local gate: lint, types, tests." },
         "test": { "type": "string" },
         "lint": { "type": "string" },
@@ -161,6 +162,16 @@
             "deny": { "$ref": "#/definitions/rules" }
           }
         }
+      }
+    },
+    "db": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The database agents query with `baton db read` (no approval needed) and change with `baton db write` (approval every time, never unattended). baton reads the URL itself, so no agent sees it, and logs every run in .baton/db-audit.log. Postgres only; needs the `pg` package.",
+      "properties": {
+        "envFile": { "type": "string", "description": "The env file that holds the URL, from the project root, e.g. .env.local. Left empty, the variable is read from the environment." },
+        "urlVar": { "type": "string", "description": "The variable holding the connection URL, e.g. DATABASE_URL. For a hard read-only guarantee, point it at a URL for a database role with SELECT rights only. Empty switches baton db off." },
+        "allowRemoteWrites": { "type": "boolean", "default": false, "description": "Off: baton db write refuses any database not on this machine (localhost, a loopback address, a Unix socket, host.docker.internal). Reads work anywhere." }
       }
     },
     "mcp": {

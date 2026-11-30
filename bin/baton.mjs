@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { resolve } from 'node:path';
 import { loadConfig } from '../lib/config.mjs';
+import { AUDIT_LOG, auditTail, errorText, runSql } from '../lib/db.mjs';
 import { docsCheck } from '../lib/docs-check.mjs';
 import { init } from '../lib/init.mjs';
 import { runSetup, setupSession } from '../lib/setup.mjs';
@@ -25,6 +26,14 @@ Usage:
       Exit 1 when the generated files are out of date with the config.
   ${b} docs-check [dir]
       Exit 1 on broken relative links, and on spec rules with no test or reason.
+  ${b} db read '<SQL>'
+      Run one statement in a read-only transaction that is always rolled back.
+  ${b} db write '<SQL>'
+      Run one statement and commit it. Agents are asked for approval every time.
+  ${b} db log [n]
+      Show the last n runs (20 by default) from .baton/db-audit.log.
+      db reads db.urlVar from db.envFile (baton.json) and never prints it.
+      Run it from the project root.
 
 dir defaults to the current folder.`;
 
@@ -56,8 +65,27 @@ function report(root, { changes, notes }, { dryRun }) {
   else console.log(`Done: ${n.replace(/%(\w+)/g, (_, w) => `${w}d`)}.`);
 }
 
-function main() {
+/** `baton db`: its arguments are SQL, not flags or a folder, so they skip parse(). */
+async function db([sub, ...args]) {
+  const root = process.cwd();
+  const config = loadConfig(root);
+  if (!config.db.urlVar) throw new UserError('db.urlVar is empty in baton.json, so baton db is switched off');
+  if (sub === 'log') {
+    const lines = auditTail(root, Number(args[0]) || 20);
+    console.log(lines === null ? `Nothing logged yet (${AUDIT_LOG}).` : lines.join('\n'));
+    return 0;
+  }
+  if (sub !== 'read' && sub !== 'write') throw new UserError('baton db takes read, write or log');
+  if (args.length !== 1) {
+    throw new UserError(`baton db ${sub} takes the SQL as one argument in single quotes, e.g. baton db ${sub} '${sub === 'read' ? 'select count(*) from "User"' : 'update "User" set name = \'Ann\' where id = 1'}'`);
+  }
+  console.log(await runSql(root, config, { mode: sub, sql: args[0] }));
+  return 0;
+}
+
+async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
+  if (cmd === 'db') return db(rest);
   const { flags, positional } = parse(rest);
   const root = resolve(positional[0] ?? '.');
 
@@ -68,7 +96,7 @@ function main() {
       for (const n of notes) console.log(`  note    ${n}`);
       const baton = batonCommand(root);
       const where = positional[0] ? ` ${positional[0]}` : '';
-      console.log(`\nNext:\n  1. Read and edit baton.json: the roles and models, the commands, the risk areas, the deny rules.\n  2. ${baton} sync${where} --dry-run   to see what it will write\n  3. ${baton} sync${where}\n  4. ${baton} setup${where}   fills in the brand, the project rules and the architecture from your code (roles.setup picks the tool and model)`);
+      console.log(`\nNext:\n  1. Read and edit baton.json: the roles and models, the commands, the risk areas, the deny rules, the database.\n  2. ${baton} sync${where} --dry-run   to see what it will write\n  3. ${baton} sync${where}\n  4. ${baton} setup${where}   fills in the brand, the project rules and the architecture from your code (roles.setup picks the tool and model)`);
       return 0;
     }
     case 'sync': {
@@ -123,10 +151,14 @@ function main() {
 }
 
 try {
-  process.exitCode = main();
+  process.exitCode = await main();
 } catch (e) {
   if (e instanceof UserError) {
     console.error(`baton: ${e.message}`);
+    process.exitCode = 1;
+  } else if (process.argv[2] === 'db') {
+    // An error object can carry the connection URL in its fields: print the message only.
+    console.error(`baton: ${errorText(e)}`);
     process.exitCode = 1;
   } else throw e;
 }

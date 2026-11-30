@@ -14,7 +14,7 @@ baton.json ──► baton sync ──► AGENTS.md (managed section)   REVIEW.m
 - **Agnostic about everything else.** The stack is fixed, but the host, the coding tool, the provider and the model are yours to choose, for each role separately: planner (orchestrator), implementer, reviewer and setup, each with its own effort level. Rules live in `AGENTS.md`, and every tool folder only points back to it, so no rule is written twice.
 - **Pluggable.** Put your own commands and roles in `.baton/`, and they're generated for every tool.
 - **Safe on existing projects.** Sync only touches what it wrote. It won't replace your files unless you pass `--adopt`, and then it keeps a backup.
-- **No dependencies.** Plain Node.js 20 or later.
+- **No dependencies.** Plain Node.js 20 or later. `baton db` uses the project's own `pg` package.
 
 ## Contents
 
@@ -43,7 +43,7 @@ git submodule add https://github.com/reginpv/baton .tools/baton
 node .tools/baton/bin/baton.mjs init
 ```
 
-`init` writes `baton.json` and stops. It notes it if `package.json` lacks Next.js, Prisma or Tailwind.
+`init` writes `baton.json` and stops. It notes it if `package.json` lacks Next.js, Prisma or Tailwind. It also points `db.envFile` at the env file that sets `DATABASE_URL`, so agents can query the database without seeing the URL ([Secrets and the database](#secrets-and-the-database)).
 
 **Keep your tools out of `.tools/`.** baton's own files sit inside your project now, so Jest or Vitest would run its tests, ESLint would lint it, and Tailwind would scan it for class names. `init` names each config it finds and what to add:
 
@@ -60,7 +60,7 @@ Then check `commands.verify` (the one command that runs your whole local gate) a
 node .tools/baton/bin/baton.mjs sync
 ```
 
-Then run **`node .tools/baton/bin/baton.mjs setup`**. It starts the tool, model and effort set in `roles.setup` (Claude Code on Opus at high effort, unless you change it) and runs `/setup` there. You can also run `/setup` yourself in any tool. It reads the code (`globals.css`, the root layout, `prisma/schema.prisma`, the route tree, where actions and the UI kit live) and fills in `docs/rules-brand.md`, the "Project rules" in `docs/rules-frontend.md` and `docs/rules-backend.md`, and AGENTS.md's Project and Architecture sections. It asks you only about what the code doesn't settle, and it changes no app code. Read what it wrote, then commit everything, including `.gitmodules` and `.baton/state.json`.
+Then run **`node .tools/baton/bin/baton.mjs setup`**. It starts the tool, model and effort set in `roles.setup` (Claude Code on Opus at high effort, unless you change it) and runs `/setup` there. You can also run `/setup` yourself in any tool. It reads the code (`globals.css`, the root layout, `prisma/schema.prisma`, the route tree, where actions and the UI kit live) and fills in `docs/rules-brand.md`, the "Project rules" in `docs/rules-frontend.md` and `docs/rules-backend.md`, and AGENTS.md's Project, Architecture and Local development sections. It asks you only about what the code doesn't settle, and it changes no app code. Read what it wrote, then commit everything, including `.gitmodules` and `.baton/state.json`.
 
 **Teammates** clone with `git clone --recurse-submodules`, or run `git submodule update --init` in an existing clone.
 
@@ -79,10 +79,10 @@ The rest of this README writes `baton …` for `node .tools/baton/bin/baton.mjs 
 
 | Path | Owned by | What it is |
 | --- | --- | --- |
-| `AGENTS.md` | you, except one section | The rulebook every tool reads. Its "Working with agents" section is managed: the roles, the procedures (Verify, Spec, E2E, Review), git rules, and what stays with the human. |
+| `AGENTS.md` | you, except one section | The rulebook every tool reads. Its "Working with agents" section is managed: the roles, the procedures (Verify, Spec, E2E, Review, Setup), the rules for secrets and the database, git rules, and what stays with the human. |
 | `REVIEW.md` | you (seeded) | The reviewer's rubric: correctness, rules and tests, docs drift, risk areas, house rules. |
 | `docs/README.md` | you (seeded) | How docs are organised: specs with permanent rule IDs, each mapped to a test. |
-| `docs/rules-frontend.md`, `docs/rules-backend.md` | you, except one block | The stack's rules in a managed block at the top, updated by every sync. Your own go under "Project rules" and win where the two differ. |
+| `docs/rules-frontend.md`, `docs/rules-backend.md` | you, except one block | The stack's rules in a managed block at the top, updated by every sync. The backend rules include local development: a Docker Postgres started by `npm run dev:docker`. Your own rules go under "Project rules" and win where the two differ. |
 | `docs/rules-brand.md` | you (seeded) | The brand's tokens, fonts, dark theme, radius and units, with `globals.css` as the source of truth. `/setup` fills it in. |
 | `handover/README.md` | generated | The loop: roles, files, rules for the implementer, one step start to finish. |
 | `handover/DRIVE.md` | generated | The exact prompt (RELAY) and headless command (DRIVE) for your implementer's tool, its deny list, and how to recover a hung run. |
@@ -153,6 +153,8 @@ The orchestrator then runs the implementer (DRIVE), or you paste the prompt (REL
 
 **Small change, no loop:** work as usual in any tool, then `/verify` and `/review`.
 
+**Questions about the data:** ask in plain words ("how many orders were refunded this week?", "mark order 123 as refunded"). The agent writes the SQL and runs it with `baton db read`, or with `baton db write`, which asks you first. `baton db log` shows what ran.
+
 **Switch providers:** edit `roles` and run `baton sync`. For example, to move the implementer from OpenCode to Codex:
 
 ```jsonc
@@ -181,6 +183,7 @@ A full example, as `init` writes it:
   },
   "commands": {
     "baton": "node .tools/baton/bin/baton.mjs", // how this project runs baton
+    "dev": "npm run dev:docker",           // the local database and dev server; only you run it
     "verify": "npm run verify",            // required: the whole local gate
     "test": "npm test",
     "lint": "npm run lint",
@@ -198,12 +201,13 @@ A full example, as `init` writes it:
   },
   "humanOnly": ["any push, merge or pull request", "applying a migration", "deploying"],
   "permissions": {
-    "interactive": { "allow": [], "ask": ["shell:git push*", "read:**/.env*"], "deny": ["shell:rm -rf *"] },
+    "interactive": { "allow": [], "ask": ["shell:git push*"], "deny": ["shell:rm -rf *", "read:**/.env*"] },
     "unattended": {
       "allow": ["shell:git add*", "shell:git commit*", "shell:npx prisma validate*"],
       "deny": ["shell:git push*", "shell:*prisma migrate*", "shell:npm run db:*", "read:**/.env*"]
     }
   },
+  "db": { "envFile": ".env.docker", "urlVar": "DATABASE_URL", "allowRemoteWrites": false },
   "mcp": { "playwright": { "command": ["npx", "-y", "@playwright/mcp"] } }
 }
 ```
@@ -214,7 +218,7 @@ A full example, as `init` writes it:
 | `roles.<role>.tool` / `.model` | Who plays each role: orchestrator, implementer, reviewer and setup. The model is written in the tool's own spelling, which also names the provider where the tool needs it (`opencode-go/deepseek-v4.1-flash`). Leave out `setup` and it's the orchestrator. |
 | `roles.<role>.effort` | How hard the model thinks, in the tool's own words. Claude Code uses `--effort` (low to max), OpenCode a model variant (`provider/model#high`), and Codex `model_reasoning_effort`. It applies to headless runs, `baton setup`, Codex profiles, and the `/setup` command in the setup role's tool. Cursor, Gemini and Copilot have no setting for it, so sync warns and leaves it out. |
 | `roles.implementer.mode` | `relay`, `drive` or `subagent` ([the loop](#the-loop)). |
-| `commands` | What the procedures run. `baton` is how the generated instructions call baton itself (`init` sets it to the path you ran it from; empty means `baton` on PATH). `e2e` empty leaves out the E2E procedure and `/e2e`. `e2eOne` must contain `{spec}`. |
+| `commands` | What the procedures run. `baton` is how the generated instructions call baton itself (`init` sets it to the path you ran it from; empty means `baton` on PATH). `dev` starts the local database and the dev server (`init` looks for a `dev:docker` script, then `dev`). Only you run it: agents ask you to, and unattended runs are denied it. `e2e` empty leaves out the E2E procedure and `/e2e`. `e2eOne` must contain `{spec}`. |
 | `git` | The base branch, step branch names, `git commit --only` for shared working trees, and Co-Authored-By trailers. |
 | `loop.maxFixRounds` | Fix rounds per step before the orchestrator stops and asks. |
 | `handover.committed` | `true`: the loop is the team's. `false`: it's personal, git-excluded and kept out of AGENTS.md and the tool folders. |
@@ -223,6 +227,7 @@ A full example, as `init` writes it:
 | `review.extraChecks` | Numbered checks added to a new REVIEW.md. |
 | `humanOnly` | What agents never do. "A fix round past the limit" is added for you. |
 | `permissions` | One rule language for every tool ([below](#permissions)). |
+| `db` | The database agents may query ([below](#secrets-and-the-database)). `init` sets `envFile` to the env file the dev script loads (`dotenv -e .env.docker`), or else the first of `.env.local`, `.env.development.local`, `.env.development` and `.env` that sets `urlVar`. It also notes which file it chose. `allowRemoteWrites` (off) lets `baton db write` change a database that isn't on this machine. An empty `urlVar` switches it off. |
 | `mcp` | MCP servers, written into each tool's MCP config. |
 
 ### Permissions
@@ -232,8 +237,30 @@ A rule is `shell:<command glob>`, `read:<path glob>` or `edit:<path glob>`. A ba
 - **`interactive`** is for sessions a person is watching, and is written to `.claude/settings.json` and `opencode.json`. In Codex, `ask` becomes a `prompt` rule and `deny` becomes `forbidden`.
 - **`unattended`** is for headless runs. `deny` should list everything only a human does. Each tool gets the list in its own format (see [Tool support](#tool-support)). Cursor and Gemini have no "ask", so their project config gets the unattended deny list for every session.
 - Claude Code in `-p` mode refuses anything not allowed. Its drive file allows your `commands` plus `unattended.allow`.
+- With `db` set, sync adds the database rules to both lists ([below](#secrets-and-the-database)). You don't write them in `baton.json`.
 
 **A deny rule counts only once tested.** `DRIVE.md` gives a test: deny a harmless `echo`, start a run that's asked to run it, and check it's refused.
+
+### Secrets and the database
+
+Whatever an agent reads goes into the chat and to the model's provider. A comment at the top of a `.env` file can't prevent that, because the agent sees the comment only after it has read the secrets. So baton keeps agents away from the file and gives them another way to reach the database:
+
+- **`.env*` files can't be read.** The preset denies `read:**/.env*` in watched sessions too, not just unattended runs. An "ask" rule wouldn't be enough: a single yes in a busy session puts every secret in the chat. Note that this also blocks `.env.example`.
+- **AGENTS.md says it too.** Its Secrets section tells agents never to read, print or search `.env*` files or environment variables. That covers the shell (`cat .env`, `printenv`), which a `read:` rule doesn't stop, and Codex and Copilot, which have no rule for reading files.
+- **The database goes through baton.** `baton db read '<SQL>'` and `baton db write '<SQL>'` read `db.urlVar` from `db.envFile` themselves, so no agent ever sees the URL. Postgres only, through the project's own `pg` package.
+  - **Read** runs one statement in a read-only transaction that is always rolled back. The statement can't commit early or switch the transaction to read-write. It runs without asking.
+  - **Write** runs one statement and commits it. It asks every time in a watched session, and is denied in unattended runs. In Cursor and Gemini, which have no "ask", it's denied in every session. It only changes a database on this machine (localhost, a loopback address, a Unix socket or `host.docker.internal`), so an approved write can't land on a shared or production database through a wrong env file. `db.allowRemoteWrites: true` lifts that.
+  - **The database is your local one**, the Docker Postgres that `commands.dev` starts (see "Local development" in `docs/rules-backend.md`). When it's down, agents ask you to start it rather than starting it themselves.
+  - **Every run is logged** in `.baton/db-audit.log`, one JSON line each: the time, read or write, `host:port/database` (never the user or password), the branch, the SQL, and the result or error. `baton db log` shows the latest. The log stays out of git, since SQL can hold customer data, and agents are denied edits to it. It's a record, not a lock: anything with shell access could still delete it.
+  - For a hard read-only guarantee, point `db.urlVar` at the URL of a database role with `SELECT` rights only.
+- **Sync warns** when:
+  - an `.env` file is committed or not ignored
+  - agents may read `.env*` files after a yes, or at all
+  - a configured tool can't enforce `read:` rules
+  - `db.envFile` doesn't set `db.urlVar`
+  - `pg` is missing
+
+Keeping production secrets out of local `.env` files matters more than any of this. If a development key leaks, it's cheap to rotate.
 
 ## Adding it to an existing project
 
@@ -299,9 +326,9 @@ Tool-specific extras that don't fit, such as Claude Code skills, can stay in the
 
 Known limits:
 
-- Codex matches command rules on whole words, so a pattern like `npm run db:*` can't be expressed. The rules file lists any it skipped. Codex and Copilot also have no rule for reading files, so `read:` rules don't apply to them.
+- Codex matches command rules on whole words, so a pattern like `npm run db:*` can't be expressed. The rules file lists any it skipped. Codex and Copilot also have no rule for reading files, so `read:` rules don't apply to them. For `.env` files, only AGENTS.md's Secrets rule covers them, and sync warns about it.
 - Codex loads `.codex/` only once you've marked the project as trusted.
-- Cursor's and Gemini's deny lists live in project settings, so they also apply to interactive sessions.
+- Cursor's and Gemini's deny lists live in project settings, so they also apply to interactive sessions. In those two, `baton db write` is refused in every session: run writes yourself.
 
 ## Commands
 
@@ -311,6 +338,9 @@ baton sync [dir] [--dry-run] [--adopt]
 baton setup [dir] [--print]  start roles.setup's tool, model and effort on /setup
 baton check [dir]          exit 1 when generated files are out of date
 baton docs-check [dir]     exit 1 on broken links, or spec rules with no test or reason
+baton db read '<SQL>'      one statement, read-only, always rolled back (run from the project root)
+baton db write '<SQL>'     one statement, committed; agents need approval every time
+baton db log [n]           the last n runs from .baton/db-audit.log
 ```
 
 `docs-check` is a small docs gate for projects without their own. It fails on:
@@ -341,7 +371,7 @@ When the project has no `docs:check` script, `commands.docsCheck` is `<commands.
 
 ```text
 bin/baton.mjs          the CLI
-lib/                     config and context (config.mjs), file ownership (plan.mjs), sync, init, docs-check, permissions
+lib/                     config and context (config.mjs), file ownership (plan.mjs), sync, init, docs-check, permissions, db (baton db)
 adapters/                one file per tool: emit() writes its files, headless() describes its unattended run
 core/                    AGENTS.md, REVIEW.md, docs and handover templates
 core/stack/              the stack's frontend and backend rules (the managed blocks)
