@@ -93,6 +93,7 @@
     }
   },
   "db": { "envFile": ".env", "urlVar": "DATABASE_URL" },
+  "deploy": { "host": "" },
   "mcp": {
     "playwright": { "command": ["npx", "-y", "@playwright/mcp"] }
   }

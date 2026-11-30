@@ -54,6 +54,17 @@ Anything exported from a `'use server'` file can be called by any browser with a
 - **One env file holds the local database URL**, and `db.envFile` in `baton.json` names it. No dev or database script loads a file holding a production URL: a script that touches production says so in its name (`db:migrate:deploy:prod`).
 - **A fresh container is usable after one command**: migrations and a seed (`prisma db seed`), so nobody copies production data to get started.
 
+## Deploying
+
+- **The build never reads the database.** A page that reads data renders on request, or is cached at run time, never during `next build`: the build may have no database to reach. `DATABASE_URL` is set during the build only when Prisma's config reads it.
+- **Migrations run on deploy, with the commit's own code**: `prisma migrate deploy` over a direct connection (`DATABASE_URL_UNPOOLED`), never through a pooler. Never `prisma migrate dev`, `db push` or `migrate reset` against a deployed database.
+- **Every migration is one the running build survives**, since the old build still serves while the new one migrates. Add a column or table before code uses it, and drop it a deploy after code stops using it. A rename is an add, a backfill and a later drop.
+- **`NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` is set once** where the app is hosted and kept, so a tab opened before a deploy can still call a Server Action after it.
+- **A cron is a route under `app/api/cron/<name>/`** that refuses any call without `Authorization: Bearer <CRON_SECRET>`, and is safe to run twice. Where its schedule lives depends on the host (below).
+- **Environment variables are listed by name**, with whether the build reads them, in the hosting doc. Values live with the host, never in the repository. A `NEXT_PUBLIC_*` value is inlined when the build runs, so changing it needs a redeploy.
+
+{{deployRules}}
+
 ## Deletes
 
 - Records people create are soft-deleted (`deletedAt`). Reads filter `deletedAt: null`, and restoring clears it.

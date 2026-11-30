@@ -23,6 +23,7 @@ baton.json ──► baton sync ──► AGENTS.md (managed section)   REVIEW.m
 - [The loop](#the-loop)
 - [Day to day](#day-to-day)
 - [The config](#the-config)
+- [Deploying](#deploying)
 - [Adding it to an existing project](#adding-it-to-an-existing-project)
 - [Your own commands and roles](#your-own-commands-and-roles)
 - [How sync treats your files](#how-sync-treats-your-files)
@@ -82,8 +83,9 @@ The rest of this README writes `baton …` for `node .tools/baton/bin/baton.mjs 
 | `AGENTS.md` | you, except one section | The rulebook every tool reads. Its "Working with agents" section is managed: the roles, the procedures (Verify, Spec, E2E, Review, Setup), the rules for secrets and the database, git rules, and what stays with the human. |
 | `REVIEW.md` | you (seeded) | The reviewer's rubric: correctness, rules and tests, docs drift, risk areas, house rules. |
 | `docs/README.md` | you (seeded) | How docs are organised: specs with permanent rule IDs, each mapped to a test. |
-| `docs/rules-frontend.md`, `docs/rules-backend.md` | you, except one block | The stack's rules in a managed block at the top, updated by every sync. The backend rules include local development: a Docker Postgres started by `npm run dev:docker`. Your own rules go under "Project rules" and win where the two differ. |
+| `docs/rules-frontend.md`, `docs/rules-backend.md` | you, except one block | The stack's rules in a managed block at the top, updated by every sync. The backend rules include local development (a Docker Postgres started by `npm run dev:docker`) and deploying. Your own rules go under "Project rules" and win where the two differ. |
 | `docs/rules-brand.md` | you (seeded) | The brand's tokens, fonts, dark theme, radius and units, with `globals.css` as the source of truth. `/setup` fills it in. |
+| `docs/architecture-hosting.md`, and `vercel.json` or a `Dockerfile` | you (seeded) | With `deploy.host` set: the host's deploy files, and a doc on how the app is hosted ([Deploying](#deploying)). |
 | `handover/README.md` | generated | The loop: roles, files, rules for the implementer, one step start to finish. |
 | `handover/DRIVE.md` | generated | The exact prompt (RELAY) and headless command (DRIVE) for your implementer's tool, its deny list, and how to recover a hung run. |
 | `handover/_templates/` | generated | Brief, fix, report and review templates. |
@@ -208,6 +210,7 @@ A full example, as `init` writes it:
     }
   },
   "db": { "envFile": ".env.docker", "urlVar": "DATABASE_URL", "allowRemoteWrites": false },
+  "deploy": { "host": "vercel" },
   "mcp": { "playwright": { "command": ["npx", "-y", "@playwright/mcp"] } }
 }
 ```
@@ -228,6 +231,7 @@ A full example, as `init` writes it:
 | `humanOnly` | What agents never do. "A fix round past the limit" is added for you. |
 | `permissions` | One rule language for every tool ([below](#permissions)). |
 | `db` | The database agents may query ([below](#secrets-and-the-database)). `init` sets `envFile` to the env file the dev script loads (`dotenv -e .env.docker`), or else the first of `.env.local`, `.env.development.local`, `.env.development` and `.env` that sets `urlVar`. It also notes which file it chose. `allowRemoteWrites` (off) lets `baton db write` change a database that isn't on this machine. An empty `urlVar` switches it off. |
+| `deploy.host` | `vercel`, `coolify`, or empty for another host. Adds that host's deploy files, the hosting doc and its deploy rules ([below](#deploying)). |
 | `mcp` | MCP servers, written into each tool's MCP config. |
 
 ### Permissions
@@ -261,6 +265,40 @@ Whatever an agent reads goes into the chat and to the model's provider. A commen
   - `pg` is missing
 
 Keeping production secrets out of local `.env` files matters more than any of this. If a development key leaks, it's cheap to rotate.
+
+## Deploying
+
+Set `deploy.host` to where the app runs, and sync adds what that host needs, with the database migrations wired in. `init` sets it for you when it finds `vercel.json` (Vercel) or a `Dockerfile` (Coolify).
+
+```jsonc
+"deploy": { "host": "vercel" }   // or "coolify", or "" for another host
+```
+
+| | Vercel | Coolify |
+| --- | --- | --- |
+| **Files sync adds** | `vercel.json` | `Dockerfile`, `.dockerignore`, `scripts/migrate-on-start.mjs` |
+| **Migrations run** | In the build: `buildCommand` runs `prisma migrate deploy` on production builds, before `npm run build`. A failed migration fails the build. | As the container starts: `migrate-on-start.mjs`, then `next start`. A failed migration stops the new container before it serves. |
+| **Over** | `DATABASE_URL_UNPOOLED`, else `DATABASE_URL` | The same; the script refuses a URL that goes through a pooler |
+| **Crons** | `crons` in `vercel.json` | Scheduled Tasks, added by hand in Coolify, each a `curl` to `localhost:3000/api/cron/<name>` |
+| **Build-time variables** | Every variable | Only those marked "Available at Buildtime", each an `ARG` in the Dockerfile |
+| **Agents may not run** | `vercel` | `coolify`, `docker push` |
+
+Either way you also get:
+
+- **`docs/architecture-hosting.md`**, the hosting doc: environments, how a deploy and its migrations work, every environment variable by name with whether the build reads it, the crons, and the limits. `/setup` fills in the "_To fill in_" parts from the code and asks you the rest (the plan, the providers, the URLs).
+- **"Deploying" in `docs/rules-backend.md`**, part of the stack rules. The build never reads the database. Migrations run on deploy, over a direct connection. Every migration must work with the build that's still serving (add a column before code uses it, drop it a deploy later). `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` stays fixed. A cron route checks `CRON_SECRET`. Then the rules for your host only, such as "a new cron route gets its `vercel.json` entry in the same change".
+
+The samples come from two production apps: one on Vercel with Neon, and one on a VPS running Coolify. They're in [core/deploy/](core/deploy/).
+
+**These are seeded files**, written once if missing and then yours. Sync never changes or deletes them, including when you switch hosts. A file you already had is left alone, and sync checks it for what a deploy relies on:
+
+- `vercel.json`'s `buildCommand` doesn't run `prisma migrate deploy` (a note)
+- the `Dockerfile` never runs a migration (a note)
+- `.dockerignore` doesn't list `.env*`, so your env files would go into the image (a warning)
+- `pg`, which `migrate-on-start.mjs` needs, is missing (a warning)
+- the project installs with pnpm, yarn or bun, but the new `Dockerfile` uses `npm ci` (a note, the first time)
+
+**Another host** (Netlify, Fly.io, Railway, …): leave `deploy.host` empty. The general deploy rules still apply, and the rules doc asks you to write under "Project rules" how migrations and crons run there.
 
 ## Adding it to an existing project
 
@@ -305,7 +343,7 @@ Tool-specific extras that don't fit, such as Claude Code skills, can stay in the
 | Kind | Files | Behaviour |
 | --- | --- | --- |
 | **Generated** | tool folders, `handover/README.md`, `DRIVE.md`, `_templates/`, `*.drive.json` | Rewritten every sync, and deleted when no longer produced. If one was edited by hand, it's overwritten with a backup and a warning. |
-| **Seeded** | `AGENTS.md`, `REVIEW.md`, `docs/README.md`, `docs/rules-*.md`, `STATUS.md`, `HANDOVER.md`, `plan.md` | Written once if missing, then yours. |
+| **Seeded** | `AGENTS.md`, `REVIEW.md`, `docs/README.md`, `docs/rules-*.md`, `STATUS.md`, `HANDOVER.md`, `plan.md`, and the host's files ([Deploying](#deploying)) | Written once if missing, then yours. |
 | **Managed block** | AGENTS.md "Working with agents", the stack rules in `docs/rules-frontend.md` and `docs/rules-backend.md`, `.github/copilot-instructions.md`, `.gitignore`, `.geminiignore`, `.git/info/exclude` | Only the text between `baton:begin` and `baton:end` markers. |
 | **Merged JSON** | `.claude/settings.json`, `.mcp.json`, `opencode.json`, `.cursor/cli.json`, `.cursor/mcp.json`, `.gemini/settings.json` | Only the entries baton added. Entries it no longer wants are removed, and yours stay. |
 
@@ -361,7 +399,7 @@ When the project has no `docs:check` script, `commands.docsCheck` is `<commands.
 
 **Do I need all six tools?** No. List only the ones you use in `harnesses`. Each role's tool must be listed.
 
-**Does baton assume a host?** No. Deploying stays with the human, whatever the host. `init` looks for a host's config and keeps its deploy CLI out of unattended runs: `vercel.json` (`vercel`), `netlify.toml` (`netlify`), `fly.toml` (`fly`, `flyctl`), `wrangler.toml` (`wrangler`), `railway.json` (`railway`), a `Dockerfile` (`docker push`). For any other host, add its CLI to `permissions.unattended.deny`.
+**Does baton assume a host?** No, but it has deploy files for two: Vercel and Coolify ([Deploying](#deploying)). Deploying stays with the human, whatever the host. `init` looks for a host's config and keeps its deploy CLI out of unattended runs: `vercel.json` (`vercel`), `netlify.toml` (`netlify`), `fly.toml` (`fly`, `flyctl`), `wrangler.toml` (`wrangler`), `railway.json` (`railway`), a `Dockerfile` (`docker push`). For any other host, add its CLI to `permissions.unattended.deny`.
 
 **How do I update a project when the template improves?** Run `git submodule update --remote .tools/baton` (or pull your global clone), then run `baton sync` in the project. Generated files and managed blocks update; seeded files and your own entries don't.
 
@@ -375,6 +413,7 @@ lib/                     config and context (config.mjs), file ownership (plan.m
 adapters/                one file per tool: emit() writes its files, headless() describes its unattended run
 core/                    AGENTS.md, REVIEW.md, docs and handover templates
 core/stack/              the stack's frontend and backend rules (the managed blocks)
+core/deploy/<host>/      each host's deploy files, its hosting doc and its deploy rules
 roles/, commands/        the built-in roles and slash commands
 presets/                 the starting config for `baton init`
 schema/                  the config's JSON schema

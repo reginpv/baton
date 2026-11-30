@@ -174,6 +174,19 @@
         "allowRemoteWrites": { "type": "boolean", "default": false, "description": "Off: baton db write refuses any database not on this machine (localhost, a loopback address, a Unix socket, host.docker.internal). Reads work anywhere." }
       }
     },
+    "deploy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Where the app is hosted. Deploying stays with the human whatever the host.",
+      "properties": {
+        "host": {
+          "type": "string",
+          "enum": ["", "vercel", "coolify"],
+          "default": "",
+          "description": "vercel: seeds vercel.json (migrations in the build command, crons). coolify: seeds a Dockerfile, .dockerignore and scripts/migrate-on-start.mjs (migrations as the container starts). Either way sync seeds docs/architecture-hosting.md, adds the host's deploy rules to docs/rules-backend.md, and keeps its CLI out of unattended runs. Files that already exist are left alone. Empty: another host, or none yet."
+        }
+      }
+    },
     "mcp": {
       "type": "object",
       "description": "MCP servers for every tool, by name.",
