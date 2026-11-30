@@ -69,7 +69,12 @@ describe('init', () => {
   });
 
   test('the CLI run from a submodule writes a docsCheck that teammates can run', () => {
-    const d = project({ 'package.json': { name: 'app', scripts: { verify: 'x' } } });
+    const d = project({
+      'package.json': { name: 'app', scripts: { verify: 'x' }, devDependencies: { tailwindcss: '4' } },
+      'jest.config.js': 'module.exports = {}\n',
+      'eslint.config.mjs': 'export default []\n',
+      'src/app/globals.css': "@import 'tailwindcss';\n",
+    });
     cpSync(join(dirname(CLI), '..'), join(d, '.tools', 'baton'), {
       recursive: true,
       filter: (src) => !/[\\/](\.git|node_modules)$/.test(src),
@@ -80,6 +85,9 @@ describe('init', () => {
     assert.equal(c.commands.docsCheck, 'node .tools/baton/bin/baton.mjs docs-check');
     assert.equal(c.$schema, '.tools/baton/schema/baton.schema.json');
     assert.match(out, /node \.tools\/baton\/bin\/baton\.mjs sync/);
+    assert.match(out, /jest\.config\.js: add '<rootDir>\/\.tools\/' to testPathIgnorePatterns/);
+    assert.match(out, /eslint\.config\.mjs: add '\.tools\/\*\*' to its ignores/);
+    assert.match(out, /src\/app\/globals\.css: add `@source not "\.\.\/\.\.\/\.tools";`/);
 
     // The project reached through a link (macOS /var -> /private/var, a symlinked checkout).
     const link = `${d}-link`;
