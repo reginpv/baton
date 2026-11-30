@@ -8,6 +8,7 @@ const PROFILE = {
   orchestrator: { approval_policy: 'on-request', sandbox_mode: 'workspace-write' },
   implementer: { approval_policy: 'never', sandbox_mode: 'workspace-write' },
   reviewer: { approval_policy: 'never', sandbox_mode: 'read-only' },
+  setup: { approval_policy: 'on-request', sandbox_mode: 'workspace-write' },
 };
 
 export default {
@@ -23,6 +24,7 @@ export default {
       if (role.tool !== 'codex') continue;
       toml.push(`[profiles.${name}]`);
       if (role.model) toml.push(`model = ${q(role.model)}`);
+      if (role.effort) toml.push(`model_reasoning_effort = ${q(role.effort)}`);
       for (const [k, v] of Object.entries(PROFILE[name])) toml.push(`${k} = ${q(v)}`);
       toml.push('');
     }
@@ -52,10 +54,14 @@ export default {
     plan.generated('.codex/rules/baton.rules', `${rules.join('\n')}\n`);
   },
 
-  headless(ctx, { role, model, prompt }) {
+  interactive({ model, effort, prompt }) {
+    return { argv: ['codex', ...(model ? ['-m', model] : []), ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []), prompt], verified: false };
+  },
+
+  headless(ctx, { role, model, effort, prompt }) {
     const json = role === 'implementer';
     const sandbox = role === 'reviewer' ? 'read-only' : 'workspace-write';
-    const opts = [model ? `-m ${model}` : '', `-s ${sandbox}`, json ? '--json' : ''].filter(Boolean).join(' ');
+    const opts = [model ? `-m ${model}` : '', effort ? `-c model_reasoning_effort=${effort}` : '', `-s ${sandbox}`, json ? '--json' : ''].filter(Boolean).join(' ');
     const out = json ? `> ${runOut(ctx, role, 'jsonl')} 2> ${runOut(ctx, role, 'log')}` : `> ${runOut(ctx, role, 'md')}`;
     return {
       first: `codex exec ${opts} "${prompt}" ${out}`,

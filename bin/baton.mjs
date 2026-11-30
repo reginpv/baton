@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { loadConfig } from '../lib/config.mjs';
 import { docsCheck } from '../lib/docs-check.mjs';
 import { init } from '../lib/init.mjs';
+import { runSetup, setupSession } from '../lib/setup.mjs';
 import { sync } from '../lib/sync.mjs';
 import { UserError, batonCommand } from '../lib/util.mjs';
 
@@ -16,6 +17,10 @@ Usage:
       the handover/ loop and every tool's folder from the config.
       --dry-run   show what would change, write nothing
       --adopt     take over files baton didn't write (a backup goes to .baton/backup/)
+  ${b} setup [dir] [--print]
+      Start the setup role's tool (roles.setup: tool, model, effort) on /setup,
+      which fills in the brand, project rules and architecture docs from the code.
+      --print     show the command, don't run it
   ${b} check [dir]
       Exit 1 when the generated files are out of date with the config.
   ${b} docs-check [dir]
@@ -63,7 +68,7 @@ function main() {
       for (const n of notes) console.log(`  note    ${n}`);
       const baton = batonCommand(root);
       const where = positional[0] ? ` ${positional[0]}` : '';
-      console.log(`\nNext:\n  1. Read and edit baton.json: the roles and models, the commands, the risk areas, the deny rules.\n  2. ${baton} sync${where} --dry-run   to see what it will write\n  3. ${baton} sync${where}\n  4. In your orchestrator's tool, run /setup: it fills in the brand, the project rules and the architecture from your code.`);
+      console.log(`\nNext:\n  1. Read and edit baton.json: the roles and models, the commands, the risk areas, the deny rules.\n  2. ${baton} sync${where} --dry-run   to see what it will write\n  3. ${baton} sync${where}\n  4. ${baton} setup${where}   fills in the brand, the project rules and the architecture from your code (roles.setup picks the tool and model)`);
       return 0;
     }
     case 'sync': {
@@ -71,6 +76,16 @@ function main() {
       const dryRun = !!flags['dry-run'];
       report(root, sync(root, { dryRun, adopt: !!flags.adopt }), { dryRun });
       return 0;
+    }
+    case 'setup': {
+      const s = setupSession(root);
+      const how = [s.model, s.effort && `${s.effort} effort`].filter(Boolean).join(', ') || 'its default model';
+      console.log(`Setup runs on ${s.tool} (${how}):\n  ${s.line}`);
+      if (s.ignoredEffort) console.log(`  note    roles.setup.effort "${s.ignoredEffort}" is left out: ${s.tool} has no setting for it`);
+      if (!s.verified) console.log(`  note    this launch command for ${s.tool} follows its documentation but hasn't been tested yet`);
+      if (flags.print) return 0;
+      console.log('');
+      return runSetup(root, s);
     }
     case 'check': {
       const result = sync(root, { dryRun: true });

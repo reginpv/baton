@@ -20,6 +20,10 @@ export default {
     }
   },
 
+  interactive({ model, prompt }) {
+    return { argv: ['copilot', ...(model ? ['--model', model] : []), '-i', prompt], verified: false };
+  },
+
   headless(ctx, { role, model, prompt }) {
     const json = role === 'implementer';
     const deny = stringPrefixes(ctx.permissions.unattended.deny).ok.map((s) => `--deny-tool 'shell(${s})'`);

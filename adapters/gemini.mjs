@@ -34,6 +34,10 @@ export default {
     plan.block('.geminiignore', 'baton', reads.join('\n'), { style: 'hash', create: reads.length ? '' : null });
   },
 
+  interactive({ model, prompt }) {
+    return { argv: ['gemini', ...(model ? ['-m', model] : []), '-i', prompt], verified: false };
+  },
+
   headless(ctx, { role, model, prompt }) {
     const json = role === 'implementer';
     const opts = [model ? `-m ${model}` : '', role === 'implementer' ? '--yolo' : '', `--output-format ${json ? 'json' : 'text'}`]

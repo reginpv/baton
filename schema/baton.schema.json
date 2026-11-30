@@ -15,8 +15,13 @@
       "additionalProperties": false,
       "properties": {
         "tool": { "$ref": "#/definitions/tool", "description": "Which coding tool plays this role. It must also be in harnesses." },
-        "model": { "type": "string", "description": "The model, in the tool's own spelling: claude-opus-5-5, opencode-go/deepseek-v4.1-flash, gpt-5.5… Empty uses the tool's default." }
+        "model": { "type": "string", "description": "The model, in the tool's own spelling, which names the provider too where the tool needs it: claude-opus-5-5, opencode-go/deepseek-v4.1-flash, gpt-5.5… Empty uses the tool's default." },
+        "effort": { "$ref": "#/definitions/effort" }
       }
+    },
+    "effort": {
+      "type": "string",
+      "description": "How hard the model thinks, in the tool's own words. Claude Code: low, medium, high, xhigh, max (--effort). OpenCode: the model's variant (provider/model#high). Codex: minimal, low, medium, high (model_reasoning_effort). Cursor, Gemini and Copilot have no setting, so it's left out with a warning. Empty uses the tool's default."
     },
     "rules": {
       "type": "array",
@@ -59,6 +64,7 @@
           "properties": {
             "tool": { "$ref": "#/definitions/tool" },
             "model": { "type": "string" },
+            "effort": { "$ref": "#/definitions/effort" },
             "mode": {
               "type": "string",
               "enum": ["relay", "drive", "subagent"],
@@ -66,7 +72,8 @@
             }
           }
         },
-        "reviewer": { "$ref": "#/definitions/role", "description": "Read-only review against REVIEW.md. On another tool than the orchestrator, it is run headless." }
+        "reviewer": { "$ref": "#/definitions/role", "description": "Read-only review against REVIEW.md. On another tool than the orchestrator, it is run headless." },
+        "setup": { "$ref": "#/definitions/role", "description": "Runs /setup, which `baton setup` starts: reads the code and fills in the brand, project rules and architecture docs. Left out, it is the orchestrator." }
       }
     },
     "commands": {

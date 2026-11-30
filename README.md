@@ -11,7 +11,7 @@ baton.json ──► baton sync ──► AGENTS.md (managed section)   REVIEW.m
 ```
 
 - **Built for one stack.** The frontend and backend rules for Next.js, Prisma and Tailwind come with baton and update when baton does. `/setup` reads your code and fills in what's yours: the brand, your helpers' names, the architecture.
-- **Provider-agnostic.** Rules live in `AGENTS.md`, and every tool folder only points back to it, so no rule is written twice.
+- **Agnostic about everything else.** The stack is fixed, but the host, the coding tool, the provider and the model are yours to choose, for each role separately: planner (orchestrator), implementer, reviewer and setup, each with its own effort level. Rules live in `AGENTS.md`, and every tool folder only points back to it, so no rule is written twice.
 - **Pluggable.** Put your own commands and roles in `.baton/`, and they're generated for every tool.
 - **Safe on existing projects.** Sync only touches what it wrote. It won't replace your files unless you pass `--adopt`, and then it keeps a backup.
 - **No dependencies.** Plain Node.js 20 or later.
@@ -47,7 +47,7 @@ node .tools/baton/bin/baton.mjs init
 node .tools/baton/bin/baton.mjs sync
 ```
 
-Then open your orchestrator's tool and run **`/setup`**. It reads the code (`globals.css`, the root layout, `prisma/schema.prisma`, the route tree, where actions and the UI kit live) and fills in `docs/rules-brand.md`, the "Project rules" in `docs/rules-frontend.md` and `docs/rules-backend.md`, and AGENTS.md's Project and Architecture sections. It asks you only about what the code doesn't settle, and it changes no app code. Read what it wrote, then commit everything, including `.gitmodules` and `.baton/state.json`.
+Then run **`node .tools/baton/bin/baton.mjs setup`**. It starts the tool, model and effort set in `roles.setup` (Claude Code on Opus at high effort, unless you change it) and runs `/setup` there. You can also run `/setup` yourself in any tool. It reads the code (`globals.css`, the root layout, `prisma/schema.prisma`, the route tree, where actions and the UI kit live) and fills in `docs/rules-brand.md`, the "Project rules" in `docs/rules-frontend.md` and `docs/rules-backend.md`, and AGENTS.md's Project and Architecture sections. It asks you only about what the code doesn't settle, and it changes no app code. Read what it wrote, then commit everything, including `.gitmodules` and `.baton/state.json`.
 
 **Teammates** clone with `git clone --recurse-submodules`, or run `git submodule update --init` in an existing clone.
 
@@ -163,7 +163,8 @@ A full example, as `init` writes it:
   "roles": {
     "orchestrator": { "tool": "claude",   "model": "claude-opus-5-5" },
     "implementer":  { "tool": "opencode", "model": "opencode-go/deepseek-v4.1-flash", "mode": "drive" },
-    "reviewer":     { "tool": "claude",   "model": "claude-sonnet-5-5" }
+    "reviewer":     { "tool": "claude",   "model": "claude-sonnet-5-5" },
+    "setup":        { "tool": "claude",   "model": "claude-opus-5-5", "effort": "high" }
   },
   "commands": {
     "baton": "node .tools/baton/bin/baton.mjs", // how this project runs baton
@@ -197,7 +198,8 @@ A full example, as `init` writes it:
 | Key | What it controls |
 | --- | --- |
 | `harnesses` | The tools to generate files for. Dropping one deletes what sync generated for it and takes back its JSON entries. |
-| `roles.<role>.tool` / `.model` | Who plays each role. The model is written in the tool's own spelling. |
+| `roles.<role>.tool` / `.model` | Who plays each role: orchestrator, implementer, reviewer and setup. The model is written in the tool's own spelling, which also names the provider where the tool needs it (`opencode-go/deepseek-v4.1-flash`). Leave out `setup` and it's the orchestrator. |
+| `roles.<role>.effort` | How hard the model thinks, in the tool's own words. Claude Code uses `--effort` (low to max), OpenCode a model variant (`provider/model#high`), and Codex `model_reasoning_effort`. It applies to headless runs, `baton setup`, Codex profiles, and the `/setup` command in the setup role's tool. Cursor, Gemini and Copilot have no setting for it, so sync warns and leaves it out. |
 | `roles.implementer.mode` | `relay`, `drive` or `subagent` ([the loop](#the-loop)). |
 | `commands` | What the procedures run. `baton` is how the generated instructions call baton itself (`init` sets it to the path you ran it from; empty means `baton` on PATH). `e2e` empty leaves out the E2E procedure and `/e2e`. `e2eOne` must contain `{spec}`. |
 | `git` | The base branch, step branch names, `git commit --only` for shared working trees, and Co-Authored-By trailers. |
@@ -293,6 +295,7 @@ Known limits:
 ```text
 baton init [dir] [--force]
 baton sync [dir] [--dry-run] [--adopt]
+baton setup [dir] [--print]  start roles.setup's tool, model and effort on /setup
 baton check [dir]          exit 1 when generated files are out of date
 baton docs-check [dir]     exit 1 on broken links, or spec rules with no test or reason
 ```
@@ -314,6 +317,8 @@ When the project has no `docs:check` script, `commands.docsCheck` is `<commands.
 **Can the orchestrator and implementer be the same tool?** Yes. Use `subagent` mode with two models, or `relay`/`drive` with a second headless session of the same tool.
 
 **Do I need all six tools?** No. List only the ones you use in `harnesses`. Each role's tool must be listed.
+
+**Does baton assume a host?** No. Deploying stays with the human, whatever the host. `init` looks for a host's config and keeps its deploy CLI out of unattended runs: `vercel.json` (`vercel`), `netlify.toml` (`netlify`), `fly.toml` (`fly`, `flyctl`), `wrangler.toml` (`wrangler`), `railway.json` (`railway`), a `Dockerfile` (`docker push`). For any other host, add its CLI to `permissions.unattended.deny`.
 
 **How do I update a project when the template improves?** Run `git submodule update --remote .tools/baton` (or pull your global clone), then run `baton sync` in the project. Generated files and managed blocks update; seeded files and your own entries don't.
 

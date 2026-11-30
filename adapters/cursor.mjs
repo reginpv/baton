@@ -37,6 +37,10 @@ export default {
     });
   },
 
+  interactive({ model, prompt }) {
+    return { argv: ['cursor-agent', ...(model ? ['-m', model] : []), prompt], verified: false };
+  },
+
   headless(ctx, { role, model, prompt }) {
     const json = role === 'implementer';
     const opts = [model ? `-m ${model}` : '', role === 'implementer' ? '--force' : '', `--output-format ${json ? 'json' : 'text'}`]
