@@ -4,21 +4,21 @@ import { loadConfig } from '../lib/config.mjs';
 import { docsCheck } from '../lib/docs-check.mjs';
 import { PRESETS, init } from '../lib/init.mjs';
 import { sync } from '../lib/sync.mjs';
-import { UserError } from '../lib/util.mjs';
+import { UserError, batonCommand } from '../lib/util.mjs';
 
-const HELP = `baton: one agent harness for every coding tool, from baton.json
+const help = (b) => `baton: one agent harness for every coding tool, from baton.json
 
 Usage:
-  baton init [dir] [--preset ${PRESETS.join('|')}] [--force]
+  ${b} init [dir] [--preset ${PRESETS.join('|')}] [--force]
       Write baton.json, filled in from the project, and stop.
-  baton sync [dir] [--dry-run] [--adopt]
+  ${b} sync [dir] [--dry-run] [--adopt]
       Generate or update AGENTS.md's managed block, REVIEW.md, docs/README.md,
       the handover/ loop and every tool's folder from the config.
       --dry-run   show what would change, write nothing
       --adopt     take over files baton didn't write (a backup goes to .baton/backup/)
-  baton check [dir]
+  ${b} check [dir]
       Exit 1 when the generated files are out of date with the config.
-  baton docs-check [dir]
+  ${b} docs-check [dir]
       Exit 1 on broken relative links, and on spec rules with no test or reason.
 
 dir defaults to the current folder.`;
@@ -63,7 +63,9 @@ function main() {
       const { preset, notes, path } = init(root, { preset: flags.preset, force: !!flags.force });
       console.log(`Wrote ${path} (preset: ${preset}).`);
       for (const n of notes) console.log(`  note    ${n}`);
-      console.log('\nNext:\n  1. Read and edit baton.json: the roles and models, the commands, the risk areas, the deny rules.\n  2. baton sync --dry-run   to see what it will write\n  3. baton sync');
+      const baton = batonCommand(root);
+      const where = positional[0] ? ` ${positional[0]}` : '';
+      console.log(`\nNext:\n  1. Read and edit baton.json: the roles and models, the commands, the risk areas, the deny rules.\n  2. ${baton} sync${where} --dry-run   to see what it will write\n  3. ${baton} sync${where}`);
       return 0;
     }
     case 'sync': {
@@ -78,7 +80,7 @@ function main() {
         console.log('baton check: generated files are up to date.');
         return 0;
       }
-      console.log('baton check: out of date with baton.json. Run `baton sync`:');
+      console.log(`baton check: out of date with baton.json. Run \`${batonCommand(root)} sync\`:`);
       for (const c of result.changes) console.log(`  ${c.action.padEnd(7)} ${c.rel}`);
       return 1;
     }
@@ -99,10 +101,10 @@ function main() {
     case 'help':
     case '--help':
     case '-h':
-      console.log(HELP);
+      console.log(help(batonCommand(process.cwd())));
       return 0;
     default:
-      console.error(`Unknown command "${cmd}".\n\n${HELP}`);
+      console.error(`Unknown command "${cmd}".\n\n${help(batonCommand(process.cwd()))}`);
       return 2;
   }
 }

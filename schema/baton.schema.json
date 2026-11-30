@@ -76,7 +76,8 @@
         "verify": { "type": "string", "description": "Required. The one command that runs the whole local gate: lint, types, tests." },
         "test": { "type": "string" },
         "lint": { "type": "string" },
-        "docsCheck": { "type": "string", "description": "Checks the docs. Defaults to `baton docs-check`." },
+        "baton": { "type": "string", "description": "How this project runs baton, e.g. `node .tools/baton/bin/baton.mjs` for a submodule. Used in the generated instructions. Defaults to `baton`." },
+        "docsCheck": { "type": "string", "description": "Checks the docs. Defaults to `<commands.baton> docs-check`." },
         "e2e": { "type": "string", "description": "Runs the end-to-end suite. Empty leaves out the E2E procedure and /e2e." },
         "e2eOne": { "type": "string", "description": "Runs one end-to-end spec; must contain {spec}." }
       }
