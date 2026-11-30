@@ -10,7 +10,7 @@ Report findings most serious first, each with a file and line, under **Must fix*
 2. **Rules and tests**: does the change touch a rule in a spec? Is that rule's Tests line updated, and does the named test cite the rule ID in its title? Run `{{docsCheckCmd}}`.
 3. **Docs drift**: does the change make AGENTS.md or a doc under `{{docs.dir}}/` untrue? Prose isn't checked by any script.
 4. **Risk areas**: {{riskAreasInline}}. Say when the change touches one, and what to check by hand.
-5. **House rules**: {{rulesDocsInline}}. No `.env*` or generated files in the diff, no whole-file reformatting{{coAuthorReview}}.
+5. **House rules**: {{rulesDocsInline}}. No `.env*` or generated files in the diff, no edit between `baton:begin` and `baton:end` markers (sync overwrites it: it belongs under "Project rules"), no whole-file reformatting{{coAuthorReview}}.
 {{extraChecksList}}
 
 Don't run `{{commands.verify}}` unless asked; say what the author should run.

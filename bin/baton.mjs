@@ -19,9 +19,10 @@ Usage:
       --dry-run   show what would change, write nothing
       --adopt     take over files baton didn't write (a backup goes to .baton/backup/)
   ${b} setup [dir] [--print]
-      Start the setup role's tool (roles.setup: tool, model, effort) on /setup,
-      which fills in the brand, project rules and architecture docs from the code.
-      --print     show the command, don't run it
+      Sync when the generated files are out of date, then start the setup role's
+      tool (roles.setup: tool, model, effort) on /setup, which fills in the brand,
+      project rules and architecture docs from the code.
+      --print     show the command, don't sync or run it
   ${b} check [dir]
       Exit 1 when the generated files are out of date with the config.
   ${b} docs-check [dir]
@@ -35,7 +36,9 @@ Usage:
       db reads db.urlVar from db.envFile (baton.json) and never prints it.
       Run it from the project root.
 
-dir defaults to the current folder.`;
+dir defaults to the current folder. In a project whose package.json has baton's
+scripts (init adds them), run them as npm run baton:sync, npm run baton:setup,
+npm run baton:check, npm run baton:docs-check and npm run baton:db -- read '<SQL>'.`;
 
 function parse(argv) {
   const flags = {};
@@ -91,12 +94,18 @@ async function main() {
 
   switch (cmd) {
     case 'init': {
-      const { notes, path } = init(root, { force: !!flags.force });
+      const { notes, path, scripts, run } = init(root, { force: !!flags.force });
       console.log(`Wrote ${path}.`);
       for (const n of notes) console.log(`  note    ${n}`);
-      const baton = batonCommand(root);
+      // With the package.json scripts in place, people run those (from the project folder).
+      const has = (s) => scripts.includes(`baton:${s}`);
       const where = positional[0] ? ` ${positional[0]}` : '';
-      console.log(`\nNext:\n  1. Read and edit baton.json: the roles and models, the commands, the risk areas, the deny rules, the database.\n  2. ${baton} sync${where} --dry-run   to see what it will write\n  3. ${baton} sync${where}\n  4. ${baton} setup${where}   fills in the brand, the project rules and the architecture from your code (roles.setup picks the tool and model)`);
+      const cmd = (s, args = '') => {
+        if (!has(s)) return `${batonCommand(root)} ${s}${where}${args}`;
+        const r = `${run} baton:${s}`;
+        return args ? `${r}${run === 'npm run' ? ' --' : ''}${args}` : r;
+      };
+      console.log(`\nNext:\n  1. Read and edit baton.json: the roles and models, the commands, the risk areas, the deny rules, the database.\n  2. ${cmd('sync', ' --dry-run')}   to see what it will write (optional)\n  3. ${cmd('setup')}   syncs, then fills in the brand, the project rules and the architecture from your code (roles.setup picks the tool and model)`);
       return 0;
     }
     case 'sync': {
@@ -106,6 +115,14 @@ async function main() {
       return 0;
     }
     case 'setup': {
+      // /setup fills in what sync writes, so the generated files come first.
+      const pending = sync(root, { dryRun: true });
+      if (pending.changes.length && flags.print) console.log(`Generated files are out of date: setup would run \`${batonCommand(root)} sync\` first.`);
+      else if (pending.changes.length) {
+        console.log(`Generated files are out of date, so setup syncs first.\nbaton sync ${root}`);
+        report(root, sync(root), { dryRun: false });
+        console.log('');
+      }
       const s = setupSession(root);
       const how = [s.model, s.effort && `${s.effort} effort`].filter(Boolean).join(', ') || 'its default model';
       console.log(`Setup runs on ${s.tool} (${how}):\n  ${s.line}`);

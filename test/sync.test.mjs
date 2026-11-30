@@ -84,7 +84,14 @@ describe('init', () => {
     assert.equal(c.commands.baton, 'node .tools/baton/bin/baton.mjs');
     assert.equal(c.commands.docsCheck, 'node .tools/baton/bin/baton.mjs docs-check');
     assert.equal(c.$schema, '.tools/baton/schema/baton.schema.json');
-    assert.match(out, /node \.tools\/baton\/bin\/baton\.mjs sync/);
+    // People get package.json scripts; the output points at them, not the CLI's path.
+    const scripts = JSON.parse(read(d, 'package.json')).scripts;
+    assert.equal(scripts.verify, 'x');
+    assert.equal(scripts.baton, 'node .tools/baton/bin/baton.mjs');
+    assert.equal(scripts['baton:sync'], 'node .tools/baton/bin/baton.mjs sync');
+    assert.equal(scripts['baton:db'], 'node .tools/baton/bin/baton.mjs db');
+    assert.match(out, /npm run baton:sync -- --dry-run/);
+    assert.match(out, /npm run baton:setup +syncs, then/);
     assert.match(out, /jest\.config\.js: add '<rootDir>\/\.tools\/' to testPathIgnorePatterns/);
     assert.match(out, /eslint\.config\.mjs: add '\.tools\/\*\*' to its ignores/);
     assert.match(out, /src\/app\/globals\.css: add `@source not "\.\.\/\.\.\/\.tools";`/);
@@ -96,6 +103,25 @@ describe('init', () => {
     execFileSync(process.execPath, [join(d, '.tools', 'baton', 'bin', 'baton.mjs'), 'init', link, '--force'], { encoding: 'utf8' });
     assert.equal(config(d).commands.baton, 'node .tools/baton/bin/baton.mjs');
     assert.equal(config(d).$schema, '.tools/baton/schema/baton.schema.json');
+  });
+
+  test("init leaves a project's own script of the same name alone, and adds no scripts for a global baton", () => {
+    const d = project({ 'package.json': { name: 'app', scripts: { verify: 'x', 'baton:sync': 'my-sync' } }, 'pnpm-lock.yaml': '' });
+    cpSync(join(dirname(CLI), '..'), join(d, '.tools', 'baton'), {
+      recursive: true,
+      filter: (src) => !/[\\/](\.git|node_modules)$/.test(src),
+    });
+    const out = execFileSync(process.execPath, [join(d, '.tools', 'baton', 'bin', 'baton.mjs'), 'init', d], { encoding: 'utf8' });
+    const scripts = JSON.parse(read(d, 'package.json')).scripts;
+    assert.equal(scripts['baton:sync'], 'my-sync');
+    assert.equal(scripts['baton:setup'], 'node .tools/baton/bin/baton.mjs setup');
+    assert.match(out, /already has a "baton:sync" script: left alone/);
+    assert.match(out, /pnpm run baton:setup/);
+
+    const g = project({ 'package.json': PKG });
+    const r = init(g);
+    assert.deepEqual(r.scripts, []);
+    assert.deepEqual(JSON.parse(read(g, 'package.json')), PKG);
   });
 
   test('the generated instructions run baton the way commands.baton says', () => {
@@ -305,11 +331,22 @@ describe('stack rules', () => {
 
     const own = read(d, 'docs/rules-backend.md').replace('## Project rules\n', '## Project rules\n\n- Actions live in `src/lib/actions/`.\n');
     write(d, 'docs/rules-backend.md', own.replace('## Reads\n', '## Reads\n\n- edited inside the block\n'));
-    sync(d);
+    assert.ok(sync(d, { dryRun: true }).notes.some((n) => n.path === 'docs/rules-backend.md' && /edited by hand/.test(n.msg)));
+    const r = sync(d);
     const after = read(d, 'docs/rules-backend.md');
     assert.match(after, /Actions live in `src\/lib\/actions\/`/);
     assert.doesNotMatch(after, /edited inside the block/);
+    // The edit isn't lost: sync says so and keeps the file as it was.
+    const warning = r.notes.find((n) => n.path === 'docs/rules-backend.md' && n.level === 'warn');
+    assert.match(warning.msg, /stack-backend block was edited by hand since the last sync: replaced .*under "Project rules"/);
+    const stamp = readdirSync(join(d, '.baton', 'backup'))[0];
+    assert.match(read(d, join('.baton', 'backup', stamp, 'docs/rules-backend.md')), /edited inside the block/);
     assert.equal(sync(d).changes.length, 0);
+    assert.equal(sync(d).notes.filter((n) => /edited by hand/.test(n.msg)).length, 0);
+
+    // A doc deleted and seeded again isn't an edit by hand.
+    rmSync(join(d, 'docs/rules-frontend.md'));
+    assert.equal(sync(d).notes.filter((n) => /edited by hand/.test(n.msg)).length, 0);
     assert.equal(docsCheck(d).errors.length, 0);
   });
 
@@ -362,6 +399,28 @@ describe('stack rules', () => {
     const d = project({ 'package.json': STACK_PKG, '.gitignore': '/handover/\n' });
     init(d);
     assert.equal(config(d).handover.committed, false);
+  });
+});
+
+describe("baton's own text", () => {
+  test('AGENTS.md and REVIEW.md tell agents to leave the managed text alone, and where their rules go', () => {
+    const d = project({ 'package.json': PKG });
+    init(d);
+    sync(d);
+    const agents = read(d, 'AGENTS.md');
+    assert.match(agents, /### baton's text\n\n`baton sync` rewrites the text between `baton:begin` and `baton:end` markers/);
+    assert.match(agents, /under "Project rules" in `docs\/rules-frontend\.md` or `docs\/rules-backend\.md`, naming the stack rule it replaces/);
+    assert.match(read(d, 'REVIEW.md'), /no edit between `baton:begin` and `baton:end` markers/);
+  });
+
+  test('setup syncs first when the generated files are out of date; --print only says so', () => {
+    const d = project({ 'package.json': PKG });
+    init(d);
+    const out = execFileSync(process.execPath, [CLI, 'setup', d, '--print'], { encoding: 'utf8' });
+    assert.match(out, /Generated files are out of date: setup would run `baton sync` first/);
+    assert.equal(existsSync(join(d, 'AGENTS.md')), false);
+    sync(d);
+    assert.doesNotMatch(execFileSync(process.execPath, [CLI, 'setup', d, '--print'], { encoding: 'utf8' }), /out of date/);
   });
 });
 
