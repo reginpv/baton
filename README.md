@@ -43,7 +43,18 @@ git submodule add https://github.com/reginpv/baton .tools/baton
 node .tools/baton/bin/baton.mjs init
 ```
 
-`init` writes `baton.json` and stops. It notes it if `package.json` lacks Next.js, Prisma or Tailwind. Check `commands.verify` (the one command that runs your whole local gate) and `roles` (which tool and model plays each part). The config has a JSON schema, so VS Code completes and explains every key. Then:
+`init` writes `baton.json` and stops. It notes it if `package.json` lacks Next.js, Prisma or Tailwind.
+
+**Keep your tools out of `.tools/`.** baton's own files sit inside your project now, so Jest or Vitest would run its tests, ESLint would lint it, and Tailwind would scan it for class names. `init` names each config it finds and what to add:
+
+| Tool | Add |
+| --- | --- |
+| Jest | `'<rootDir>/.tools/'` to `testPathIgnorePatterns` |
+| Vitest | `'.tools/**'` to `test.exclude` |
+| ESLint | `'.tools/**'` to `ignores` |
+| Tailwind | `@source not "../../.tools";` after `@import 'tailwindcss'` in `src/app/globals.css` (the path is from that file) |
+
+Then check `commands.verify` (the one command that runs your whole local gate) and `roles` (which tool and model plays each part). The config has a JSON schema, so VS Code completes and explains every key. Then:
 
 ```bash
 node .tools/baton/bin/baton.mjs sync

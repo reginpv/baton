@@ -42,13 +42,14 @@ Add baton as a submodule, pin a release, and run `init`:
 
 ```bash
 git submodule add https://github.com/reginpv/baton .tools/baton
-git -C .tools/baton checkout v0.4.1
+git -C .tools/baton checkout v0.4.2
 node .tools/baton/bin/baton.mjs init
 ```
 
 ```text
 Wrote …/shop/baton.json.
   note    package.json has no "test:e2e" script: add one, or change commands.e2e
+  note    src/app/globals.css: add `@source not "../../.tools";` after the Tailwind import, or Tailwind scans baton's files for class names
   note    Vercel config found: unattended runs may not run `vercel*` (permissions.unattended.deny)
 
 Next:
@@ -59,6 +60,15 @@ Next:
 ```
 
 `init` read `package.json` for the commands, found `vercel.json` and kept `vercel` out of unattended runs, and set the base branch to `main`. It wrote `baton.json` and stopped, so you can read it before anything else is written.
+
+baton's own files now sit inside the project, so keep your tools out of `.tools/`. Otherwise Jest or Vitest runs baton's tests, ESLint lints it, and Tailwind scans it for class names. `init` names each config it finds. For the sample, that's Tailwind, so `src/app/globals.css` gets one line:
+
+```css
+@import 'tailwindcss';
+@source not "../../.tools";
+```
+
+With Jest, add `'<rootDir>/.tools/'` to `testPathIgnorePatterns`. With ESLint, add `'.tools/**'` to `ignores`.
 
 ## 2. Choose the roles
 
