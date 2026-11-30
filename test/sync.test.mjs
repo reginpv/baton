@@ -359,7 +359,7 @@ describe('the command list in AGENTS.md', () => {
     const d = project({ 'package.json': PKG });
     init(d);
     sync(d);
-    assert.match(read(d, 'AGENTS.md'), /<!-- baton:begin commands -->\n```bash\nnpm run verify/);
+    assert.match(read(d, 'AGENTS.md'), /<!-- baton:begin commands -->\n```bash\nnpm run dev:docker +# the local database and the dev server: the human runs it\nnpm run verify/);
     assert.match(read(d, 'AGENTS.md'), /npm run lint +# lint/);
     setConfig(d, (c) => (c.commands.lint = ''));
     sync(d);
@@ -479,5 +479,205 @@ describe('docs-check', () => {
     assert.ok(errors.some((e) => /src\/a\.test\.ts is listed for PAY-4 but never names it/.test(e)));
     assert.ok(errors.some((e) => /src\/missing\.test\.ts does not exist/.test(e)));
     assert.ok(errors.some((e) => /PAY-9 is listed under Tests but there is no such rule/.test(e)));
+  });
+});
+
+describe('secrets and the database', () => {
+  const warned = (r, re) => r.notes.some((n) => n.level === 'warn' && re.test(n.msg));
+
+  test('init points db.envFile at the file that sets the URL, and says when pg is missing', () => {
+    const d = project({ 'package.json': PKG, '.env': 'OTHER=1\n', '.env.local': 'DATABASE_URL="postgresql://u:p@localhost/db"\n' });
+    const { notes } = init(d);
+    assert.deepEqual(config(d).db, { envFile: '.env.local', urlVar: 'DATABASE_URL' });
+    assert.ok(notes.some((n) => /needs the `pg` package/.test(n)));
+
+    const e = project({ 'package.json': { ...PKG, dependencies: { ...PKG.dependencies, pg: '8' } } });
+    const r = init(e);
+    assert.equal(config(e).db.envFile, '.env');
+    assert.ok(r.notes.some((n) => /sets DATABASE_URL/.test(n)));
+    assert.ok(!r.notes.some((n) => /`pg` package/.test(n)));
+  });
+
+  test('reads run without asking, a write asks every time and never runs unattended, and .env files are never read', () => {
+    const d = project({ 'package.json': PKG });
+    init(d);
+    sync(d);
+    const claude = JSON.parse(read(d, '.claude/settings.json')).permissions;
+    assert.ok(claude.allow.includes('Bash(baton db read:*)') && claude.allow.includes('Bash(baton db log:*)'));
+    assert.ok(claude.ask.includes('Bash(baton db write:*)'));
+    assert.ok(!claude.allow.some((r) => r.includes('db write')));
+    assert.ok(claude.deny.includes('Read(./.env*)') && claude.deny.includes('Edit(./.baton/db-audit.log)'));
+    assert.ok(!claude.ask.some((r) => r.includes('.env')));
+
+    const drive = JSON.parse(read(d, 'handover/opencode.drive.json')).permissions;
+    assert.ok(drive.some((r) => r.resource === 'baton db write *' && r.effect === 'deny'));
+    assert.match(read(d, 'handover/DRIVE.md'), /`baton db write \*`/);
+    assert.match(read(d, '.codex/rules/baton.rules'), /"db", "write"/);
+
+    const agents = read(d, 'AGENTS.md');
+    assert.match(agents, /### Secrets\n\n[^\n]*never read, print, search or copy a `\.env\*` file/);
+    assert.match(agents, /### Database\n\nQuery the database with `baton db read '<SQL>'`[^\n]*`DATABASE_URL` from `\.env`/);
+    assert.match(read(d, '.gitignore'), /^\.baton\/db-audit\.log$/m);
+    assert.deepEqual(changed(sync(d)), []);
+  });
+
+  test('with no database configured, there are no db rules and agents are told to ask', () => {
+    const d = project({ 'package.json': PKG });
+    init(d);
+    setConfig(d, (c) => (c.db.urlVar = ''));
+    const r = sync(d);
+    assert.ok(!read(d, '.claude/settings.json').includes('baton db'));
+    assert.match(read(d, 'AGENTS.md'), /No database command is set up/);
+    assert.doesNotMatch(read(d, '.gitignore'), /db-audit/);
+    assert.ok(!warned(r, /^db:/));
+  });
+
+  test('sync warns when an agent could read .env, and names the tools that cannot block it', () => {
+    const d = project({ 'package.json': PKG });
+    init(d);
+    setConfig(d, (c) => {
+      c.permissions.interactive.deny = c.permissions.interactive.deny.filter((x) => !x.includes('.env'));
+      c.permissions.interactive.ask.push('read:**/.env*');
+    });
+    const r = sync(d);
+    assert.ok(warned(r, /one yes puts every secret in the chat/));
+    assert.ok(warned(r, /Codex CLI and GitHub Copilot can't block reading a file/));
+    assert.ok(warned(r, /db: \.env doesn't set DATABASE_URL/));
+
+    setConfig(d, (c) => {
+      c.harnesses = ['claude', 'opencode'];
+      c.permissions.interactive.ask = c.permissions.interactive.ask.filter((x) => !x.includes('.env'));
+      c.permissions.interactive.deny.push('read:**/.env*');
+    });
+    const ok = sync(d);
+    assert.ok(!warned(ok, /\.env files|can't block/));
+  });
+
+  test('sync warns about a committed or unignored .env file', () => {
+    const d = project({ 'package.json': PKG, '.env.local': 'A=1\n', '.env.example': 'A=\n', '.env.production': 'B=2\n' }, { git: false });
+    execFileSync('git', ['init', '-q'], { cwd: d });
+    execFileSync('git', ['add', '.env.production'], { cwd: d });
+    init(d);
+    const r = sync(d);
+    assert.ok(r.notes.some((n) => n.path === '.gitignore' && /\.env\.production is committed/.test(n.msg)));
+    assert.ok(r.notes.some((n) => /\.env\.local is not ignored/.test(n.msg)));
+    assert.ok(!r.notes.some((n) => /\.env\.example/.test(n.msg)));
+
+    write(d, '.gitignore', `${read(d, '.gitignore')}.env*.local\n`);
+    assert.ok(!sync(d).notes.some((n) => /\.env\.local/.test(n.msg)));
+  });
+
+  test('baton db reads the URL itself, shows only the host, and refuses SQL split over arguments', async () => {
+    const { envValue, dbTarget, errorText } = await import('../lib/db.mjs');
+    const env = ['# c', 'export DATABASE_URL="postgresql://u:p@h:5/db?schema=app" # note', "SINGLE='a#b'", 'BARE=x # y', 'DATABASE_URL2=no'].join('\n');
+    assert.equal(envValue(env, 'DATABASE_URL'), 'postgresql://u:p@h:5/db?schema=app');
+    assert.equal(envValue(env, 'SINGLE'), 'a#b');
+    assert.equal(envValue(env, 'BARE'), 'x');
+    assert.equal(envValue(env, 'MISSING'), undefined);
+    assert.equal(dbTarget('postgresql://user:secret@db.example.com:5432/shop?sslmode=require'), 'db.example.com:5432/shop');
+    assert.equal(errorText(Object.assign(new AggregateError([new Error('connect ECONNREFUSED ::1:1')]), { url: 'x' })), 'connect ECONNREFUSED ::1:1');
+
+    const d = project({ 'package.json': PKG, '.env': 'DATABASE_URL=postgresql://u:p@localhost/db\n' });
+    init(d);
+    const run = (...args) => {
+      try {
+        return { out: execFileSync(process.execPath, [CLI, 'db', ...args], { cwd: d, encoding: 'utf8', stdio: 'pipe' }), code: 0 };
+      } catch (e) {
+        return { out: `${e.stdout}${e.stderr}`, code: e.status };
+      }
+    };
+    const split = run('read', 'select', '*', 'from', 'x');
+    assert.equal(split.code, 1);
+    assert.match(split.out, /one argument in single quotes/);
+    const noPg = run('read', 'select 1');
+    assert.equal(noPg.code, 1);
+    assert.match(noPg.out, /needs the `pg` package/);
+    assert.doesNotMatch(noPg.out, /u:p@/);
+    assert.match(run('log').out, /Nothing logged yet/);
+  });
+});
+
+describe('local development', () => {
+  const PKG_DOCKER = {
+    ...PKG,
+    scripts: { ...PKG.scripts, dev: 'next dev', 'dev:docker': 'docker compose up -d --wait && dotenv -e .env.docker -- next dev' },
+    dependencies: { ...PKG.dependencies, pg: '8' },
+  };
+
+  test('init takes the dev command from dev:docker, and the database from the env file it loads', () => {
+    const d = project({
+      'package.json': PKG_DOCKER,
+      '.env.local': 'DATABASE_URL=postgresql://u:p@shared-dev.example.com/db\n',
+      '.env.docker': 'DATABASE_URL=postgresql://u:p@localhost:5433/db\n',
+    });
+    const { notes } = init(d);
+    assert.equal(config(d).commands.dev, 'npm run dev:docker');
+    assert.equal(config(d).db.envFile, '.env.docker');
+    assert.ok(notes.some((n) => /uses the database in \.env\.docker \(the env file "dev:docker" loads\)/.test(n)));
+
+    const e = project({ 'package.json': PKG_DOCKER, '.env.docker': 'OTHER=1\n', '.env.local': 'DATABASE_URL=postgresql://u:p@localhost/db\n' });
+    const r = init(e);
+    assert.equal(config(e).db.envFile, '.env.local');
+    assert.ok(r.notes.some((n) => /"dev:docker" script loads \.env\.docker, but it doesn't set DATABASE_URL/.test(n)));
+
+    const f = project({ 'package.json': PKG });
+    const s = init(f);
+    assert.equal(config(f).commands.dev, 'npm run dev:docker');
+    assert.ok(s.notes.some((n) => /no "dev:docker" script/.test(n)));
+  });
+
+  test('the env file a script loads is found whatever loads it', async () => {
+    const { scriptEnvFile } = await import('../lib/init.mjs');
+    assert.equal(scriptEnvFile('docker compose up -d --wait && dotenv -e .env.docker -- next dev'), '.env.docker');
+    assert.equal(scriptEnvFile('dotenv -c development -e .env.dev -- next dev'), '.env.dev');
+    assert.equal(scriptEnvFile('node --env-file=.env.local server.js'), '.env.local');
+    assert.equal(scriptEnvFile('env-cmd -f .env.test next dev'), '.env.test');
+    assert.equal(scriptEnvFile('next dev'), null);
+  });
+
+  test('agents never run the dev command, and the stack rules describe local development', () => {
+    const d = project({ 'package.json': PKG_DOCKER });
+    init(d);
+    setConfig(d, (c) => (c.roles.implementer = { tool: 'claude', mode: 'drive' }));
+    sync(d);
+    const settings = JSON.parse(read(d, '.claude/settings.json')).permissions;
+    assert.ok(!settings.allow.some((r) => r.includes('dev:docker')));
+    const drive = JSON.parse(read(d, 'handover/claude.drive.json')).permissions;
+    assert.ok(drive.deny.includes('Bash(npm run dev:docker:*)'));
+    assert.ok(!drive.allow.some((r) => r.includes('dev:docker')));
+    assert.match(read(d, 'AGENTS.md'), /ask the human to start it with `npm run dev:docker`\. Don't start it yourself\./);
+    assert.match(read(d, 'docs/rules-backend.md'), /## Local development\n\n- \*\*The local database runs in Docker\*\*/);
+  });
+
+  test('a write goes only to a database on this machine unless the config allows more, and a refusal is logged', async () => {
+    const { isLocalHost } = await import('../lib/db.mjs');
+    for (const u of ['postgresql://u:p@localhost:5433/db', 'postgres://u:p@127.0.0.1/db', 'postgresql://u:p@[::1]:5432/db', 'postgresql://u:p@host.docker.internal/db', 'postgresql:///db?host=/var/run/postgresql']) {
+      assert.ok(isLocalHost(u), u);
+    }
+    for (const u of ['postgresql://u:p@db.example.com/db', 'postgresql://u:p@10.0.0.5/db', 'postgresql://u:p@ep-x.neon.tech/db', 'not a url']) {
+      assert.ok(!isLocalHost(u), u);
+    }
+
+    const d = project({ 'package.json': PKG, '.env': 'DATABASE_URL=postgresql://u:secret@db.example.com:5432/shop\n' });
+    init(d);
+    const run = (...args) => {
+      try {
+        return { out: execFileSync(process.execPath, [CLI, 'db', ...args], { cwd: d, encoding: 'utf8', stdio: 'pipe' }), code: 0 };
+      } catch (e) {
+        return { out: `${e.stdout}${e.stderr}`, code: e.status };
+      }
+    };
+    const refused = run('write', "update \"User\" set name = 'x'");
+    assert.equal(refused.code, 1);
+    assert.match(refused.out, /only changes a database on this machine, and db\.example\.com:5432\/shop isn't one/);
+    assert.doesNotMatch(refused.out, /secret/);
+    const log = read(d, '.baton/db-audit.log');
+    assert.match(log, /"mode":"write","target":"db\.example\.com:5432\/shop"/);
+    assert.match(log, /"ok":false,"error":"refused: not a database on this machine"/);
+    assert.doesNotMatch(log, /secret/);
+    assert.match(run('log').out, /write  db\.example\.com:5432\/shop  FAILED: refused/);
+
+    setConfig(d, (c) => (c.db.allowRemoteWrites = true));
+    assert.match(run('write', 'select 1').out, /needs the `pg` package/);
   });
 });

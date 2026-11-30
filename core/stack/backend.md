@@ -47,6 +47,13 @@ Anything exported from a `'use server'` file can be called by any browser with a
 - Uniqueness is a unique index in the database, not a check before the insert.
 - A list query selects the fields it shows (`select`), not whole rows with every relation.
 
+## Local development
+
+- **The local database runs in Docker**, from `docker-compose.yml`, so every machine and every agent works on its own copy that's safe to break. It uses production's Postgres major version and extensions (pgvector, for example), on a host port no other project on the machine uses.
+- **`npm run dev:docker` starts it, then the dev server**: `docker compose up -d --wait && next dev`, with `dotenv -e <file>` in front of `next dev` when the local URL has its own env file.
+- **One env file holds the local database URL**, and `db.envFile` in `baton.json` names it. No dev or database script loads a file holding a production URL: a script that touches production says so in its name (`db:migrate:deploy:prod`).
+- **A fresh container is usable after one command**: migrations and a seed (`prisma db seed`), so nobody copies production data to get started.
+
 ## Deletes
 
 - Records people create are soft-deleted (`deletedAt`). Reads filter `deletedAt: null`, and restoring clears it.
