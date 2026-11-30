@@ -18,7 +18,7 @@ baton.json ──► baton sync ──► AGENTS.md (managed section)   REVIEW.m
 
 ## Contents
 
-- [Quick start](#quick-start)
+- [Quick start](#quick-start) (and the [tutorial](TUTORIAL.md))
 - [What you get](#what-you-get)
 - [The loop](#the-loop)
 - [Day to day](#day-to-day)
@@ -32,6 +32,8 @@ baton.json ──► baton sync ──► AGENTS.md (managed section)   REVIEW.m
 - [Developing the template](#developing-the-template)
 
 ## Quick start
+
+New to baton? [TUTORIAL.md](TUTORIAL.md) walks a sample shop from adding baton to a feature built and reviewed, with the real output of each step.
 
 Add baton to your project as a git submodule. Nothing is installed globally, and everyone on the team runs the same pinned version.
 
