@@ -21,7 +21,8 @@
     "e2eOne": "npx playwright test {spec}"
   },
   "git": {
-    "baseBranch": "main",
+    "mainBranch": "main",
+    "baseBranch": "dev",
     "branchPattern": "step-<step>",
     "commitOnly": true,
     "coAuthoredBy": false

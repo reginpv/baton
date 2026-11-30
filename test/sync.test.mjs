@@ -423,7 +423,7 @@ describe('roles: provider, model and effort', () => {
     assert.doesNotMatch(read(d, 'handover/DRIVE.md'), /cursor-agent[^\n]*high/);
   });
 
-  test('init keeps the host\'s deploy CLI out of unattended runs, and finds the base branch', () => {
+  test('init keeps the host\'s deploy CLI out of unattended runs, and finds the main and base branches', () => {
     const d = project({ 'package.json': PKG, 'fly.toml': 'app = "x"\n', '.git/HEAD': 'ref: refs/heads/develop\n' });
     const { notes } = init(d);
     const deny = config(d).permissions.unattended.deny;
@@ -431,10 +431,40 @@ describe('roles: provider, model and effort', () => {
     assert.ok(!deny.includes('shell:vercel*'));
     assert.ok(notes.some((n) => /Fly\.io config found/.test(n)));
     assert.equal(config(d).git.baseBranch, 'develop');
+    assert.equal(config(d).git.mainBranch, 'main');
+    assert.ok(!notes.some((n) => /no develop branch/.test(n)));
 
     const e = project({ 'package.json': PKG, '.git/HEAD': 'ref: refs/heads/step-3\n', '.git/refs/remotes/origin/HEAD': 'ref: refs/remotes/origin/trunk\n' });
-    init(e);
-    assert.equal(config(e).git.baseBranch, 'trunk');
+    const r = init(e);
+    assert.equal(config(e).git.mainBranch, 'trunk');
+    assert.equal(config(e).git.baseBranch, 'dev');
+    assert.ok(r.notes.some((n) => /no dev branch yet: make it from trunk/.test(n)));
+
+    const f = project({
+      'package.json': PKG,
+      '.git/HEAD': 'ref: refs/heads/main\n',
+      '.git/refs/remotes/origin/HEAD': 'ref: refs/remotes/origin/main\n',
+      '.git/packed-refs': '# pack-refs\nabc123 refs/remotes/origin/dev\n',
+    });
+    init(f);
+    assert.equal(config(f).git.mainBranch, 'main');
+    assert.equal(config(f).git.baseBranch, 'dev');
+  });
+
+  test('main changes only through a pull request from dev: the rule, the push denies, and a warning when they are the same', () => {
+    const d = project({ 'package.json': PKG });
+    init(d);
+    sync(d);
+    const agents = read(d, 'AGENTS.md');
+    assert.match(agents, /`main` changes only through a pull request from `dev`\. Nobody commits or pushes to `main` directly/);
+    assert.match(agents, /Branch off `dev`\. Never commit to it directly/);
+    const settings = JSON.parse(read(d, '.claude/settings.json'));
+    assert.ok(settings.permissions.deny.includes('Bash(git push origin main:*)'));
+    assert.ok(settings.permissions.deny.includes('Bash(git push -u origin main:*)'));
+
+    setConfig(d, (c) => (c.git.baseBranch = 'main'));
+    const r = sync(d);
+    assert.ok(r.notes.some((n) => n.level === 'warn' && /git\.baseBranch is the main branch, main/.test(n.msg)));
   });
 });
 
