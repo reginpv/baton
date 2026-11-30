@@ -330,6 +330,7 @@ describe('stack rules', () => {
       assert.ok(existsSync(join(d, f)), f);
     }
     assert.match(read(d, 'AGENTS.md'), /#### Setup\n\n.*the setup role, Claude Code \(`claude-opus-5-5`, high effort\)/);
+    assert.match(read(d, 'AGENTS.md'), /\n\| Setup \| Claude Code \(`claude-opus-5-5`, high effort\) \| Fills in/);
   });
 
   test('init names the parts of the stack the project lacks', () => {
@@ -342,6 +343,27 @@ describe('stack rules', () => {
     const d = project({ 'package.json': STACK_PKG, '.gitignore': '/handover/\n' });
     init(d);
     assert.equal(config(d).handover.committed, false);
+  });
+});
+
+describe('the command list in AGENTS.md', () => {
+  test('follows the config, and an AGENTS.md without its markers keeps its own', () => {
+    const d = project({ 'package.json': PKG });
+    init(d);
+    sync(d);
+    assert.match(read(d, 'AGENTS.md'), /<!-- baton:begin commands -->\n```bash\nnpm run verify/);
+    assert.match(read(d, 'AGENTS.md'), /npm run lint +# lint/);
+    setConfig(d, (c) => (c.commands.lint = ''));
+    sync(d);
+    assert.doesNotMatch(read(d, 'AGENTS.md'), /npm run lint/);
+    assert.equal(sync(d).changes.length, 0);
+
+    const own = '# AGENTS.md\n\n## Commands\n\n- `make all`\n';
+    const e = project({ 'package.json': PKG, 'AGENTS.md': own });
+    init(e);
+    sync(e);
+    assert.ok(read(e, 'AGENTS.md').startsWith(own.trimEnd()));
+    assert.doesNotMatch(read(e, 'AGENTS.md'), /baton:begin commands/);
   });
 });
 

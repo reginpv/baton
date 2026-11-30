@@ -10,7 +10,7 @@ The harness is this file, [REVIEW.md](REVIEW.md), [{{docs.dir}}/README.md]({{doc
 
 ## Commands
 
-{{commandsList}}
+{{commandsBlock}}
 
 ## Architecture
 
