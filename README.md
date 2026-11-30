@@ -193,7 +193,7 @@ A full example, as `init` writes it:
     "e2e": "npm run test:e2e",
     "e2eOne": "npx playwright test {spec}"
   },
-  "git": { "baseBranch": "dev", "branchPattern": "step-<step>", "commitOnly": true, "coAuthoredBy": false },
+  "git": { "mainBranch": "main", "baseBranch": "dev", "branchPattern": "step-<step>", "commitOnly": true, "coAuthoredBy": false },
   "loop": { "maxFixRounds": 2 },
   "handover": { "dir": "handover", "committed": true },
   "docs": { "dir": "docs", "rulesDocs": ["docs/rules-frontend.md", "docs/rules-backend.md", "docs/rules-brand.md"] },
@@ -222,7 +222,7 @@ A full example, as `init` writes it:
 | `roles.<role>.effort` | How hard the model thinks, in the tool's own words. Claude Code uses `--effort` (low to max), OpenCode a model variant (`provider/model#high`), and Codex `model_reasoning_effort`. It applies to headless runs, `baton setup`, Codex profiles, and the `/setup` command in the setup role's tool. Cursor, Gemini and Copilot have no setting for it, so sync warns and leaves it out. |
 | `roles.implementer.mode` | `relay`, `drive` or `subagent` ([the loop](#the-loop)). |
 | `commands` | What the procedures run. `baton` is how the generated instructions call baton itself (`init` sets it to the path you ran it from; empty means `baton` on PATH). `dev` starts the local database and the dev server (`init` looks for a `dev:docker` script, then `dev`). Only you run it: agents ask you to, and unattended runs are denied it. `e2e` empty leaves out the E2E procedure and `/e2e`. `e2eOne` must contain `{spec}`. |
-| `git` | The base branch, step branch names, `git commit --only` for shared working trees, and Co-Authored-By trailers. |
+| `git` | `mainBranch` is the production branch. Nobody commits or pushes to it, and it changes only through a pull request from `baseBranch` (`dev`), which work branches off. `init` takes `mainBranch` from the remote's default branch and `baseBranch` from a `dev` or `develop` branch. If there isn't one, it says to make `dev`. Sync warns when the two are the same. Also: step branch names, `git commit --only` for shared working trees, and Co-Authored-By trailers. |
 | `loop.maxFixRounds` | Fix rounds per step before the orchestrator stops and asks. |
 | `handover.committed` | `true`: the loop is the team's. `false`: it's personal, git-excluded and kept out of AGENTS.md and the tool folders. |
 | `docs.rulesDocs` | The convention docs the reviewer checks against. `rules-frontend.md` and `rules-backend.md` get the stack's rules and `rules-brand.md` the brand layout; any other name is seeded as a stub. |
@@ -242,6 +242,7 @@ A rule is `shell:<command glob>`, `read:<path glob>` or `edit:<path glob>`. A ba
 - **`unattended`** is for headless runs. `deny` should list everything only a human does. Each tool gets the list in its own format (see [Tool support](#tool-support)). Cursor and Gemini have no "ask", so their project config gets the unattended deny list for every session.
 - Claude Code in `-p` mode refuses anything not allowed. Its drive file allows your `commands` plus `unattended.allow`.
 - With `db` set, sync adds the database rules to both lists ([below](#secrets-and-the-database)). You don't write them in `baton.json`.
+- Sync denies a push to `git.mainBranch` in both lists (`git push origin main`, `git push -u origin main`, `git push origin HEAD:main`), so even a yes in a watched session can't push there. A prefix rule can't catch every way to write a push, so also protect the branch on your git host: pull requests only, from `dev`.
 
 **A deny rule counts only once tested.** `DRIVE.md` gives a test: deny a harmless `echo`, start a run that's asked to run it, and check it's refused.
 

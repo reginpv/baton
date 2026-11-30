@@ -94,7 +94,8 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "baseBranch": { "type": "string", "description": "The branch work starts from. Agents never commit to it directly." },
+        "mainBranch": { "type": "string", "description": "The production branch. Nobody commits or pushes to it: it changes only through a pull request from baseBranch." },
+        "baseBranch": { "type": "string", "description": "The branch work starts from, usually dev. Agents never commit to it directly, and only it opens pull requests into mainBranch." },
         "branchPattern": { "type": "string", "description": "How step branches are named, e.g. step-<step>." },
         "commitOnly": { "type": "boolean", "description": "Agents commit with `git commit --only <paths>`, for working trees shared by several sessions." },
         "coAuthoredBy": { "type": "boolean", "description": "false: no Co-Authored-By trailers, and the reviewer checks for them." }

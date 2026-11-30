@@ -15,7 +15,7 @@ Do one step at a time, each on its own branch, made from the last step's branch 
 3. **Small diffs.** Change only the files the step lists, plus their tests and docs. Don't reformat files.
 4. **Tests cite rule IDs.** A test title contains the rule it checks (`'XX-7: …'`), and the spec's Tests list names each test file with its rules.
 5. **Verify before you commit:** `{{commands.verify}}`. If anything fails, report the first failure, its command and the end of its output. Don't commit on a red gate.
-6. **Git:** branch off `{{git.baseBranch}}`. Commit only your own files, with {{commitHow}}. Never push.
+6. **Git:** branch off `{{git.baseBranch}}`. Commit only your own files, with {{commitHow}}. Never push. Never commit to `{{git.baseBranch}}` or `{{git.mainBranch}}`: `{{git.mainBranch}}` changes only through a pull request from `{{git.baseBranch}}`.
 7. _Add the rules this codebase needs: how data access is checked, how migrations are written, what the UI must do on every action._
 
 ---

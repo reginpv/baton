@@ -64,7 +64,7 @@ Next:
   4. node .tools/baton/bin/baton.mjs setup   fills in the brand, the project rules and the architecture from your code (roles.setup picks the tool and model)
 ```
 
-`init` read `package.json` for the commands (`dev:docker` became `commands.dev`), found `vercel.json` and kept `vercel` out of unattended runs, set the base branch to `main`, and found that `.env.local` holds `DATABASE_URL`. It checked only that the variable is there, and printed nothing from the file. It wrote `baton.json` and stopped, so you can read it before anything else is written.
+`init` read `package.json` for the commands (`dev:docker` became `commands.dev`), found `vercel.json` and kept `vercel` out of unattended runs, set the main branch to `main` and the base branch to `dev` (main changes only through a pull request from dev), and found that `.env.local` holds `DATABASE_URL`. It checked only that the variable is there, and printed nothing from the file. It wrote `baton.json` and stopped, so you can read it before anything else is written.
 
 baton's own files now sit inside the project, so keep your tools out of `.tools/`. Otherwise Jest or Vitest runs baton's tests, ESLint lints it, and Tailwind scans it for class names. `init` names each config it finds. For the sample, that's Tailwind, so `src/app/globals.css` gets one line:
 
@@ -256,11 +256,11 @@ The orchestrator settles what step 1 still needs from you, writes `handover/1/br
 ```markdown
 - **1, briefed 2026-11-30** (1/brief.md): the `Refund` model and its hand-written migration, the
   `node --test` loader and fakes, and `refundOrderSchema`. Rules RF-2, RF-3 and RF-8. **Current step.**
-  - **Branch:** `step-1` from `refunds-docs`, a branch the human makes from `main` …
+  - **Branch:** `step-1` from `refunds-docs`, a branch the human makes from `dev` …
   - **Run:** DRIVE, Claude Code `claude-sonnet-5-5`, with the command in DRIVE.md.
   - **Waiting on the human:**
     1. Confirm or change Decisions 1, 3, 4, 5, 9 and 10.
-    2. Make `refunds-docs` from `main` and commit to it the setup docs, the spec and `handover/` …
+    2. Make `refunds-docs` from `dev` and commit to it the setup docs, the spec and `handover/` …
     3. Run `npm install` and commit the lockfile …
 ```
 
@@ -272,7 +272,7 @@ The agents never push, merge, install packages, apply migrations, change data wi
 ## Why I stopped
 
 1. **`docs/core-refunds.md` is untracked.** Brief "Before you start" 1 says to stop. …
-2. **`refunds-docs` doesn't exist.** `git branch -a` lists only `main`. …
+2. **`refunds-docs` doesn't exist.** `git branch -a` lists only `main` and `dev`. …
 3. **`node_modules/zod` and `node_modules/react` are missing.** … I may not run `npm install`.
 ```
 
@@ -469,9 +469,9 @@ Some limits:
 
 ```bash
 git -C .tools/baton fetch --tags
-git -C .tools/baton checkout v0.6.0        # the release you want; or: git submodule update --remote .tools/baton
+git -C .tools/baton checkout v0.7.0        # the release you want; or: git submodule update --remote .tools/baton
 node .tools/baton/bin/baton.mjs sync
-git add .tools/baton && git commit -m "baton 0.6.0"
+git add .tools/baton && git commit -m "baton 0.7.0"
 ```
 
 Sync updates what baton owns: the managed sections, the stack rules in their block, the tool folders and the loop's templates. It leaves your docs, your "Project rules" and your own config entries alone.

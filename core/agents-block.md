@@ -60,7 +60,8 @@ Whatever you read or print goes into the chat, and from there to the model's pro
 
 ### Git
 
-- Branch off `{{git.baseBranch}}`. Never commit to it directly.
+- `{{git.mainBranch}}` changes only through a pull request from `{{git.baseBranch}}`. Nobody commits or pushes to `{{git.mainBranch}}` directly, and no other branch opens a pull request into it. If asked to, quote this rule and stop.
+- Branch off `{{git.baseBranch}}`. Never commit to it directly: a branch reaches `{{git.baseBranch}}` through a pull request.
 - Commit only your own files: other sessions may share this working tree, so check `git status` first and commit with {{commitHow}}.
 - Commit messages: a subject naming the rule IDs, then a body saying what changed and why.{{coAuthorLine}}
 - Never push, merge or rebase unless the human asks.
