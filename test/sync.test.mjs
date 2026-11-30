@@ -294,7 +294,7 @@ describe('stack rules', () => {
     sync(d);
     for (const area of ['frontend', 'backend']) {
       const doc = read(d, `docs/rules-${area}.md`);
-      assert.match(doc, new RegExp(`<!-- baton:begin stack-${area} -->\\n## `));
+      assert.match(doc, new RegExp(`<!-- baton:begin stack-${area} -->\\n<!-- Managed by baton: \`[^\`]+ sync\` rewrites everything between [^\\n]+ "Project rules" below [^\\n]+ -->\\n\\n## `));
       assert.match(doc, /\n## Project rules\n/);
     }
     assert.match(read(d, 'docs/rules-backend.md'), /Server actions are public endpoints/);
