@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -79,6 +79,14 @@ describe('init', () => {
     assert.equal(c.commands.docsCheck, 'node .tools/baton/bin/baton.mjs docs-check');
     assert.equal(c.$schema, '.tools/baton/schema/baton.schema.json');
     assert.match(out, /node \.tools\/baton\/bin\/baton\.mjs sync/);
+
+    // The project reached through a link (macOS /var -> /private/var, a symlinked checkout).
+    const link = `${d}-link`;
+    symlinkSync(d, link, 'junction');
+    dirs.push(link);
+    execFileSync(process.execPath, [join(d, '.tools', 'baton', 'bin', 'baton.mjs'), 'init', link, '--force'], { encoding: 'utf8' });
+    assert.equal(config(d).commands.baton, 'node .tools/baton/bin/baton.mjs');
+    assert.equal(config(d).$schema, '.tools/baton/schema/baton.schema.json');
   });
 
   test('the generated instructions run baton the way commands.baton says', () => {
