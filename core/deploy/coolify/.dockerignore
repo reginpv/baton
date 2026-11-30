@@ -1,0 +1,14 @@
+# Kept out of the Docker build context (Dockerfile). Env files hold secrets:
+# the server's values come from Coolify, never from the image.
+.env*
+.git
+node_modules
+.next
+.vercel
+.baton
+.tools
+test-results
+playwright-report
+coverage
+*.tsbuildinfo
+npm-debug.log*

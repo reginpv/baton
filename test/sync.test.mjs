@@ -681,3 +681,110 @@ describe('local development', () => {
     assert.match(run('write', 'select 1').out, /needs the `pg` package/);
   });
 });
+
+describe('deploying', () => {
+  const PKG_PG = { ...PKG, dependencies: { ...PKG.dependencies, pg: '8' } };
+  const TEMPLATE = join(dirname(CLI), '..');
+  // Seeded with LF whatever the checkout's line endings (a Dockerfile or script with CRLF can break).
+  const sample = (p) => readFileSync(join(TEMPLATE, 'core', 'deploy', p), 'utf8').replace(/\r\n/g, '\n');
+  const notesFor = (r, path) => r.notes.filter((n) => n.path === path).map((n) => `${n.level}: ${n.msg}`);
+
+  test('init picks the host from its config, and says how to choose when there is none', () => {
+    const v = project({ 'package.json': PKG, 'vercel.json': '{}\n' });
+    init(v);
+    assert.equal(config(v).deploy.host, 'vercel');
+
+    const c = project({ 'package.json': PKG, Dockerfile: 'FROM node\n' });
+    const { notes } = init(c);
+    assert.equal(config(c).deploy.host, 'coolify');
+    assert.ok(notes.some((n) => /deploy\.host is "coolify", since there's a Dockerfile/.test(n)));
+
+    const f = project({ 'package.json': PKG, Dockerfile: 'FROM node\n', 'fly.toml': '' });
+    assert.ok(init(f).notes.some((n) => /not Fly\.io/.test(n)));
+    assert.equal(config(f).deploy.host, '');
+
+    const n = project({ 'package.json': PKG });
+    assert.ok(init(n).notes.some((x) => /no host config found: set deploy\.host to "vercel"/.test(x)));
+    assert.equal(config(n).deploy.host, '');
+  });
+
+  test('Vercel: vercel.json and the hosting doc are seeded, the rules name the host, and agents never run its CLI', () => {
+    const d = project({ 'package.json': PKG_PG });
+    init(d);
+    setConfig(d, (c) => {
+      c.deploy.host = 'vercel';
+      c.roles.implementer = { tool: 'claude', mode: 'drive' };
+    });
+    sync(d);
+    assert.equal(read(d, 'vercel.json'), sample('vercel/vercel.json'));
+    assert.match(JSON.parse(read(d, 'vercel.json')).buildCommand, /VERCEL_ENV.*prisma migrate deploy.*&& npm run build$/);
+    const hosting = read(d, 'docs/architecture-hosting.md');
+    assert.match(hosting, /^# Hosting\n\nWhere shop runs/);
+    assert.match(hosting, /\[vercel\.json\]\(\.\.\/vercel\.json\)/);
+    const rules = read(d, 'docs/rules-backend.md');
+    assert.match(rules, /## Deploying\n\n- \*\*The build never reads the database\.\*\*/);
+    assert.match(rules, /### On Vercel\n/);
+    assert.doesNotMatch(rules, /On Coolify|No host is set/);
+    assert.match(read(d, 'docs/README.md'), /\| \[architecture-hosting\.md\]\(architecture-hosting\.md\) \| Architecture \| Where the app runs on Vercel/);
+    assert.match(read(d, 'AGENTS.md'), /Then fill in `docs\/architecture-hosting\.md` where it says "_To fill in_", from `vercel\.json` and the code/);
+    assert.ok(JSON.parse(read(d, 'handover/claude.drive.json')).permissions.deny.includes('Bash(vercel:*)'));
+    assert.equal(docsCheck(d).errors.length, 0, docsCheck(d).errors.join('\n'));
+    assert.equal(sync(d).changes.length, 0);
+
+    // Seeded, so the project's edits stay.
+    write(d, 'vercel.json', { buildCommand: 'npm run build', crons: [{ path: '/api/cron/x', schedule: '0 * * * *' }] });
+    const r = sync(d);
+    assert.equal(JSON.parse(read(d, 'vercel.json')).crons.length, 1);
+    assert.ok(notesFor(r, 'vercel.json').some((n) => /^info: its buildCommand doesn't run `prisma migrate deploy`/.test(n)));
+  });
+
+  test('Coolify: the Dockerfile, .dockerignore and the migrate-on-start script are seeded, and the script runs', () => {
+    const d = project({ 'package.json': PKG_PG });
+    init(d);
+    setConfig(d, (c) => (c.deploy.host = 'coolify'));
+    const r = sync(d);
+    assert.deepEqual(notesFor(r, 'Dockerfile'), []);
+    for (const [target, source] of [['Dockerfile', 'Dockerfile'], ['.dockerignore', '.dockerignore'], ['scripts/migrate-on-start.mjs', 'migrate-on-start.mjs']]) {
+      assert.equal(read(d, target), sample(`coolify/${source}`), target);
+    }
+    assert.match(read(d, 'Dockerfile'), /CMD \["sh", "-c", "node scripts\/migrate-on-start\.mjs && exec /);
+    assert.match(read(d, '.dockerignore'), /^\.env\*$/m);
+    execFileSync(process.execPath, ['--check', join(d, 'scripts/migrate-on-start.mjs')]);
+    assert.match(read(d, 'docs/rules-backend.md'), /### On Coolify\n[\s\S]*Scheduled Task in Coolify/);
+    assert.match(read(d, 'docs/architecture-hosting.md'), /curl -fsS -H "Authorization: Bearer \$CRON_SECRET" http:\/\/localhost:3000\/api\/cron\/<name>/);
+    assert.match(read(d, 'docs/architecture-hosting.md'), /The local database's URL is in `\.env`/);
+    assert.equal(docsCheck(d).errors.length, 0, docsCheck(d).errors.join('\n'));
+    assert.equal(sync(d).changes.length, 0);
+  });
+
+  test("Coolify: the project's own Docker files are left alone, and what a deploy relies on is checked", () => {
+    const docker = 'FROM node:24\nCMD ["npm", "start"]\n';
+    const d = project({ 'package.json': PKG, Dockerfile: docker, '.dockerignore': 'node_modules\n', 'pnpm-lock.yaml': '' });
+    init(d);
+    setConfig(d, (c) => (c.db.urlVar = ''));
+    const r = sync(d);
+    assert.equal(read(d, 'Dockerfile'), docker);
+    assert.equal(read(d, '.dockerignore'), 'node_modules\n');
+    assert.ok(existsSync(join(d, 'scripts/migrate-on-start.mjs')));
+    assert.ok(notesFor(r, 'Dockerfile').some((n) => /^info: doesn't run migrations/.test(n)));
+    assert.ok(!notesFor(r, 'Dockerfile').some((n) => /pnpm-lock/.test(n)), 'the install note is only for a Dockerfile baton wrote');
+    assert.ok(notesFor(r, '.dockerignore').some((n) => /^warn: doesn't list \.env\*/.test(n)));
+    assert.ok(notesFor(r, 'package.json').some((n) => /migrate-on-start\.mjs needs the `pg` package/.test(n)));
+
+    const p = project({ 'package.json': PKG_PG, 'pnpm-lock.yaml': '' });
+    init(p);
+    setConfig(p, (c) => (c.deploy.host = 'coolify'));
+    assert.ok(notesFor(sync(p), 'Dockerfile').some((n) => /installs with `npm ci`, but this project has pnpm-lock\.yaml/.test(n)));
+  });
+
+  test('no host: no deploy files, the rules are the general ones, and an unknown host fails', () => {
+    const d = project({ 'package.json': PKG_PG });
+    init(d);
+    sync(d);
+    for (const f of ['vercel.json', 'Dockerfile', 'docs/architecture-hosting.md']) assert.ok(!existsSync(join(d, f)), f);
+    assert.match(read(d, 'docs/rules-backend.md'), /## Deploying\n[\s\S]*_No host is set \(`deploy\.host` in `baton\.json`\)/);
+    assert.doesNotMatch(read(d, 'AGENTS.md'), /architecture-hosting/);
+    setConfig(d, (c) => (c.deploy.host = 'heroku'));
+    assert.throws(() => sync(d), /deploy\.host: "heroku" is not one of vercel, coolify/);
+  });
+});
