@@ -14,7 +14,7 @@
     "verify": "",
     "test": "",
     "lint": "",
-    "docsCheck": "baton docs-check",
+    "docsCheck": "",
     "e2e": "",
     "e2eOne": ""
   },

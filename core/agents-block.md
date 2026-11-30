@@ -1,6 +1,6 @@
 ## Working with agents
 
-> This section is managed by baton. Change `baton.json` and run `baton sync`; edits made here are overwritten.
+> This section is managed by baton. Change `baton.json` and run `{{batonCmd}} sync`; edits made here are overwritten.
 
 Every tool shares one harness: this file, [REVIEW.md](REVIEW.md), [{{docs.dir}}/README.md]({{docs.dir}}/README.md) and the project's commands. The tool folders only point back here, so a change to a procedure goes in this file or the doc it links.
 

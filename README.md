@@ -32,41 +32,34 @@ baton.json ──► baton sync ──► AGENTS.md (managed section)   REVIEW.m
 
 ## Quick start
 
-**1. Install the CLI once.** It isn't on npm. Clone it and link it:
-
-```bash
-git clone https://github.com/reginpv/baton.git
-cd baton
-npm link            # puts `baton` on your PATH
-```
-
-Without linking, run `node path/to/baton/bin/baton.mjs …` wherever this README says `baton …`. You can also use `npx github:reginpv/baton …`.
-
-**2. Create the config** in the project you want to set up:
+Add baton to your project as a git submodule. Nothing is installed globally, and everyone on the team runs the same pinned version.
 
 ```bash
 cd my-project
-baton init
+git submodule add https://github.com/reginpv/baton .tools/baton
+node .tools/baton/bin/baton.mjs init
 ```
 
-`init` picks a preset (`nextjs-prisma` when the project depends on Next.js and Prisma, otherwise `generic`) and writes `baton.json`. It fills in your npm scripts, notices an existing agent setup, and stops so you can read the config. To choose the preset yourself: `baton init --preset generic`.
-
-**3. Edit `baton.json`.** At minimum, check:
-
-- `commands.verify`: the one command that runs your whole local gate (lint, types, tests). Sync refuses to run without it.
-- `roles`: which tool and model plays orchestrator, implementer and reviewer.
-- `review.riskAreas` and `permissions.unattended.deny`: what always gets reviewed, and what agents may never run.
-
-The config has a JSON schema, so VS Code completes and explains every key.
-
-**4. Generate the files:**
+`init` writes `baton.json` and stops. Check `commands.verify` (the one command that runs your whole local gate) and `roles` (which tool and model plays each part). The config has a JSON schema, so VS Code completes and explains every key. Then:
 
 ```bash
-baton sync --dry-run     # list what it would write
-baton sync
+node .tools/baton/bin/baton.mjs sync
 ```
 
-**5. Fill in the seeded files.** `AGENTS.md` (Project, Architecture), `REVIEW.md` and the `docs/rules-*.md` stubs are yours from now on. Commit everything, including `.baton/state.json`.
+Fill in the seeded `AGENTS.md`, `REVIEW.md` and `docs/rules-*.md`, and commit everything, including `.gitmodules` and `.baton/state.json`.
+
+**Teammates** clone with `git clone --recurse-submodules`, or run `git submodule update --init` in an existing clone.
+
+**To update baton:**
+
+```bash
+git submodule update --remote .tools/baton
+node .tools/baton/bin/baton.mjs sync
+```
+
+`init` records how you ran it in `commands.baton`, so the generated `AGENTS.md`, `REVIEW.md` and `handover/` files tell people and agents to run `node .tools/baton/bin/baton.mjs sync` and `… docs-check`, not a global `baton`.
+
+The rest of this README writes `baton …` for `node .tools/baton/bin/baton.mjs …`. To make it shorter, add `"baton": "node .tools/baton/bin/baton.mjs"` to your `package.json` scripts and run `npm run baton -- sync`. If you'd rather install it once for all projects, clone the repo and `npm link` it, and `baton` is on your PATH.
 
 ## What you get
 
@@ -152,7 +145,7 @@ The orchestrator then runs the implementer (DRIVE), or you paste the prompt (REL
 
 `DRIVE.md` now holds the `codex exec` command, `.codex/` gets an implementer profile and command rules, and `handover/opencode.drive.json` is deleted.
 
-**Before a pull request:** `baton check` exits 1 if someone changed the config without syncing. Put it in CI next to your docs check.
+**Before a pull request:** `baton check` exits 1 if someone changed the config without syncing. Put it in CI next to your docs check. In GitHub Actions, give `actions/checkout` `submodules: true` so `.tools/baton` is there.
 
 ## The config
 
@@ -160,7 +153,7 @@ A full example, as the `nextjs-prisma` preset writes it:
 
 ```jsonc
 {
-  "$schema": "../baton/schema/baton.schema.json",
+  "$schema": ".tools/baton/schema/baton.schema.json",
   "preset": "nextjs-prisma",
   "project": { "name": "shop", "description": "One paragraph for AGENTS.md." },
   "harnesses": ["claude", "opencode", "codex", "cursor", "gemini", "copilot"],
@@ -170,10 +163,11 @@ A full example, as the `nextjs-prisma` preset writes it:
     "reviewer":     { "tool": "claude",   "model": "claude-sonnet-5-5" }
   },
   "commands": {
+    "baton": "node .tools/baton/bin/baton.mjs", // how this project runs baton
     "verify": "npm run verify",            // required: the whole local gate
     "test": "npm test",
     "lint": "npm run lint",
-    "docsCheck": "baton docs-check",
+    "docsCheck": "node .tools/baton/bin/baton.mjs docs-check",
     "e2e": "npm run test:e2e",
     "e2eOne": "npx playwright test {spec}"
   },
@@ -202,7 +196,7 @@ A full example, as the `nextjs-prisma` preset writes it:
 | `harnesses` | The tools to generate files for. Dropping one deletes what sync generated for it and takes back its JSON entries. |
 | `roles.<role>.tool` / `.model` | Who plays each role. The model is written in the tool's own spelling. |
 | `roles.implementer.mode` | `relay`, `drive` or `subagent` ([the loop](#the-loop)). |
-| `commands` | What the procedures run. `e2e` empty leaves out the E2E procedure and `/e2e`. `e2eOne` must contain `{spec}`. |
+| `commands` | What the procedures run. `baton` is how the generated instructions call baton itself (`init` sets it to the path you ran it from; empty means `baton` on PATH). `e2e` empty leaves out the E2E procedure and `/e2e`. `e2eOne` must contain `{spec}`. |
 | `git` | The base branch, step branch names, `git commit --only` for shared working trees, and Co-Authored-By trailers. |
 | `loop.maxFixRounds` | Fix rounds per step before the orchestrator stops and asks. |
 | `handover.committed` | `true`: the loop is the team's. `false`: it's personal, git-excluded and kept out of AGENTS.md and the tool folders. |
@@ -305,7 +299,7 @@ baton docs-check [dir]     exit 1 on broken links, or spec rules with no test or
 - in a spec (a doc with a `## Rules` section), a rule ID that's in neither "Tests" nor "Not covered by tests" (unless marked Retired), or one used twice
 - a test file listed under Tests that doesn't exist, or that never names a rule it's listed for
 
-To run it in a project where teammates don't have `baton` installed, add `"docs:check": "npx github:reginpv/baton docs-check"` to `package.json`.
+When the project has no `docs:check` script, `commands.docsCheck` is `<commands.baton> docs-check`. From the submodule that's `node .tools/baton/bin/baton.mjs docs-check`, so it works for teammates and agents who don't have `baton` installed.
 
 ## FAQ
 
@@ -317,7 +311,7 @@ To run it in a project where teammates don't have `baton` installed, add `"docs:
 
 **Do I need all six tools?** No. List only the ones you use in `harnesses`. Each role's tool must be listed.
 
-**How do I update a project when the template improves?** Pull the template, then run `baton sync` in the project. Generated files and managed blocks update; seeded files and your own entries don't.
+**How do I update a project when the template improves?** Run `git submodule update --remote .tools/baton` (or pull your global clone), then run `baton sync` in the project. Generated files and managed blocks update; seeded files and your own entries don't.
 
 **Can I change the built-in wording?** Yes. Override a role or command in `.baton/`, or fork the template and edit `core/`, `roles/` and `commands/`. They're plain markdown with `{{placeholders}}`.
 

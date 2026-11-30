@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { docsCheck } from '../lib/docs-check.mjs';
 import { init } from '../lib/init.mjs';
 import { sync } from '../lib/sync.mjs';
+import { batonCommand } from '../lib/util.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'baton.mjs');
 const dirs = [];
@@ -57,6 +58,42 @@ describe('init', () => {
     const d = project({ 'package.json': PKG });
     init(d);
     assert.throws(() => init(d), /already exists/);
+  });
+
+  test('a copy of baton inside the project is run by its path, any other by the baton on PATH', () => {
+    const template = join(dirname(CLI), '..');
+    assert.equal(batonCommand(dirname(template)), `node ${basename(template)}/bin/baton.mjs`);
+    assert.equal(batonCommand(project()), 'baton');
+    assert.equal(batonCommand(template), 'baton');
+  });
+
+  test('the CLI run from a submodule writes a docsCheck that teammates can run', () => {
+    const d = project({ 'package.json': { name: 'app', scripts: { verify: 'x' } } });
+    cpSync(join(dirname(CLI), '..'), join(d, '.tools', 'baton'), {
+      recursive: true,
+      filter: (src) => !/[\\/](\.git|node_modules)$/.test(src),
+    });
+    const out = execFileSync(process.execPath, [join(d, '.tools', 'baton', 'bin', 'baton.mjs'), 'init', d], { encoding: 'utf8' });
+    const c = config(d);
+    assert.equal(c.commands.baton, 'node .tools/baton/bin/baton.mjs');
+    assert.equal(c.commands.docsCheck, 'node .tools/baton/bin/baton.mjs docs-check');
+    assert.equal(c.$schema, '.tools/baton/schema/baton.schema.json');
+    assert.match(out, /node \.tools\/baton\/bin\/baton\.mjs sync/);
+  });
+
+  test('the generated instructions run baton the way commands.baton says', () => {
+    const d = project({ 'package.json': PKG });
+    init(d);
+    assert.equal(config(d).commands.baton, 'baton');
+    setConfig(d, (c) => {
+      c.commands.baton = 'node .tools/baton/bin/baton.mjs';
+      c.roles.implementer.mode = 'drive';
+    });
+    sync(d);
+    for (const f of ['AGENTS.md', 'handover/README.md', 'handover/DRIVE.md']) {
+      assert.match(read(d, f), /`node \.tools\/baton\/bin\/baton\.mjs sync`/, f);
+      assert.doesNotMatch(read(d, f), /`baton sync`/, f);
+    }
   });
 });
 
