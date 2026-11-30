@@ -2,14 +2,14 @@
 import { resolve } from 'node:path';
 import { loadConfig } from '../lib/config.mjs';
 import { docsCheck } from '../lib/docs-check.mjs';
-import { PRESETS, init } from '../lib/init.mjs';
+import { init } from '../lib/init.mjs';
 import { sync } from '../lib/sync.mjs';
 import { UserError, batonCommand } from '../lib/util.mjs';
 
-const help = (b) => `baton: one agent harness for every coding tool, from baton.json
+const help = (b) => `baton: one agent harness for every coding tool, for Next.js, Prisma and Tailwind
 
 Usage:
-  ${b} init [dir] [--preset ${PRESETS.join('|')}] [--force]
+  ${b} init [dir] [--force]
       Write baton.json, filled in from the project, and stop.
   ${b} sync [dir] [--dry-run] [--adopt]
       Generate or update AGENTS.md's managed block, REVIEW.md, docs/README.md,
@@ -33,9 +33,7 @@ function parse(argv) {
       continue;
     }
     const [k, v] = a.slice(2).split('=');
-    if (v !== undefined) flags[k] = v;
-    else if (k === 'preset') flags[k] = argv[++i];
-    else flags[k] = true;
+    flags[k] = v ?? true;
   }
   return { flags, positional };
 }
@@ -60,12 +58,12 @@ function main() {
 
   switch (cmd) {
     case 'init': {
-      const { preset, notes, path } = init(root, { preset: flags.preset, force: !!flags.force });
-      console.log(`Wrote ${path} (preset: ${preset}).`);
+      const { notes, path } = init(root, { force: !!flags.force });
+      console.log(`Wrote ${path}.`);
       for (const n of notes) console.log(`  note    ${n}`);
       const baton = batonCommand(root);
       const where = positional[0] ? ` ${positional[0]}` : '';
-      console.log(`\nNext:\n  1. Read and edit baton.json: the roles and models, the commands, the risk areas, the deny rules.\n  2. ${baton} sync${where} --dry-run   to see what it will write\n  3. ${baton} sync${where}`);
+      console.log(`\nNext:\n  1. Read and edit baton.json: the roles and models, the commands, the risk areas, the deny rules.\n  2. ${baton} sync${where} --dry-run   to see what it will write\n  3. ${baton} sync${where}\n  4. In your orchestrator's tool, run /setup: it fills in the brand, the project rules and the architecture from your code.`);
       return 0;
     }
     case 'sync': {
