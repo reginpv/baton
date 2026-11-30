@@ -2,6 +2,9 @@ import { opencodeRules } from '../lib/permissions.mjs';
 import { HEADER_MD, frontmatter, mapValues } from '../lib/util.mjs';
 import { absPath, agentRolesFor, runOut, withArgs } from './shared.mjs';
 
+/** OpenCode takes a reasoning effort as the model's variant: provider/model#high. */
+const withVariant = (model, effort) => (effort && !model.includes('#') ? `${model}#${effort}` : model);
+
 const SCHEMA = 'https://opencode.ai/config.json';
 
 export default {
@@ -16,7 +19,8 @@ export default {
     }
 
     for (const c of ctx.commandDefs) {
-      const fm = frontmatter({ description: c.description });
+      const role = c.role && ctx.roles[c.role].tool === 'opencode' ? ctx.roles[c.role] : null;
+      const fm = frontmatter({ description: c.description, model: role?.model ? withVariant(role.model, role.effort) : undefined });
       plan.generated(`.opencode/commands/${c.name}.md`, `${fm}\n${HEADER_MD}\n\n${withArgs(c.body, '$ARGUMENTS')}\n`);
     }
 
@@ -47,14 +51,18 @@ export default {
     }
   },
 
-  headless(ctx, { role, model, prompt }) {
+  interactive({ model, effort, prompt }) {
+    return { argv: ['opencode', ...(model ? ['--model', withVariant(model, effort)] : []), '--prompt', prompt], verified: true };
+  },
+
+  headless(ctx, { role, model, effort, prompt }) {
     const file = `${ctx.handover.dir}/opencode.drive.json`;
     const env = `OPENCODE_DISABLE_PROJECT_CONFIG=1 OPENCODE_CONFIG=${absPath(file)}`;
     const run = (session) =>
       [
         env,
         'opencode run --standalone --print-logs --log-level info',
-        model ? `-m ${model}` : '',
+        model ? `-m ${withVariant(model, effort)}` : '',
         '--auto --format json',
         session ? '-s <session id>' : '',
         `"${prompt}"`,

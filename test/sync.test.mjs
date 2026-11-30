@@ -7,6 +7,7 @@ import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { docsCheck } from '../lib/docs-check.mjs';
 import { init } from '../lib/init.mjs';
+import { setupSession } from '../lib/setup.mjs';
 import { sync } from '../lib/sync.mjs';
 import { batonCommand } from '../lib/util.mjs';
 
@@ -173,6 +174,7 @@ describe('sync', () => {
       c.harnesses = ['opencode'];
       c.roles.orchestrator.tool = 'opencode';
       c.roles.reviewer.tool = 'opencode';
+      c.roles.setup = { tool: 'opencode' };
     });
     const r = sync(d);
     assert.ok(changed(r).includes('delete .claude/commands/spec.md'));
@@ -323,11 +325,11 @@ describe('stack rules', () => {
     const d = project({ 'package.json': STACK_PKG });
     init(d);
     sync(d);
-    assert.match(read(d, '.claude/commands/setup.md'), /docs only/);
+    assert.match(read(d, '.claude/commands/setup.md'), /\*\*Setup\*\* procedure/);
     for (const f of ['.opencode/commands/setup.md', '.cursor/commands/setup.md', '.gemini/commands/setup.toml', '.github/prompts/setup.prompt.md']) {
       assert.ok(existsSync(join(d, f)), f);
     }
-    assert.match(read(d, 'AGENTS.md'), /`\/setup` fills in the brand/);
+    assert.match(read(d, 'AGENTS.md'), /#### Setup\n\n.*the setup role, Claude Code \(`claude-opus-5-5`, high effort\)/);
   });
 
   test('init names the parts of the stack the project lacks', () => {
@@ -340,6 +342,69 @@ describe('stack rules', () => {
     const d = project({ 'package.json': STACK_PKG, '.gitignore': '/handover/\n' });
     init(d);
     assert.equal(config(d).handover.committed, false);
+  });
+});
+
+describe('roles: provider, model and effort', () => {
+  test('the setup role pins its model in its own tool, and baton setup starts that tool with its model and effort', () => {
+    const d = project({ 'package.json': PKG });
+    init(d);
+    sync(d);
+    assert.match(read(d, '.claude/commands/setup.md'), /^---\n(.*\n)*model: claude-opus-5-5\n/);
+    assert.doesNotMatch(read(d, '.claude/commands/spec.md'), /model:/);
+    assert.equal(setupSession(d).line, 'claude --model claude-opus-5-5 --effort high /setup');
+
+    setConfig(d, (c) => (c.roles.setup = { tool: 'opencode', model: 'opencode-go/kimi-k3', effort: 'max' }));
+    sync(d);
+    assert.match(read(d, '.opencode/commands/setup.md'), /model: "opencode-go\/kimi-k3#max"/);
+    assert.doesNotMatch(read(d, '.claude/commands/setup.md'), /model:/);
+    assert.equal(setupSession(d).line, 'opencode --model "opencode-go/kimi-k3#max" --prompt /setup');
+
+    setConfig(d, (c) => (c.roles.setup = { tool: 'codex', model: 'gpt-5.5', effort: 'high' }));
+    sync(d);
+    assert.match(setupSession(d).line, /^codex -m gpt-5\.5 -c model_reasoning_effort=high "Follow the Setup procedure in AGENTS\.md/);
+    assert.match(read(d, '.codex/config.toml'), /\[profiles\.setup\]\nmodel = "gpt-5\.5"\nmodel_reasoning_effort = "high"/);
+  });
+
+  test('left out, the setup role is the orchestrator; on another tool it gets that tool\'s default model', () => {
+    const d = project({ 'package.json': PKG });
+    init(d);
+    setConfig(d, (c) => delete c.roles.setup);
+    assert.equal(setupSession(d).line, 'claude --model claude-opus-5-5 /setup');
+    setConfig(d, (c) => (c.roles.setup = { tool: 'gemini' }));
+    assert.equal(setupSession(d).line, 'gemini -i /setup');
+  });
+
+  test('effort reaches the headless runs, and a tool with no effort setting gets a warning', () => {
+    const d = project({ 'package.json': PKG });
+    init(d);
+    setConfig(d, (c) => {
+      c.roles.implementer.effort = 'high';
+      c.roles.reviewer = { tool: 'codex', model: 'gpt-5.5', effort: 'medium' };
+    });
+    sync(d);
+    const drive = read(d, 'handover/DRIVE.md');
+    assert.match(drive, /-m opencode-go\/deepseek-v4\.1-flash#high/);
+    assert.match(drive, /codex exec -m gpt-5\.5 -c model_reasoning_effort=medium/);
+
+    setConfig(d, (c) => (c.roles.reviewer = { tool: 'cursor', effort: 'high' }));
+    const r = sync(d);
+    assert.ok(r.notes.some((n) => n.level === 'warn' && /roles\.reviewer\.effort: Cursor has no setting/.test(n.msg)));
+    assert.doesNotMatch(read(d, 'handover/DRIVE.md'), /cursor-agent[^\n]*high/);
+  });
+
+  test('init keeps the host\'s deploy CLI out of unattended runs, and finds the base branch', () => {
+    const d = project({ 'package.json': PKG, 'fly.toml': 'app = "x"\n', '.git/HEAD': 'ref: refs/heads/develop\n' });
+    const { notes } = init(d);
+    const deny = config(d).permissions.unattended.deny;
+    assert.ok(deny.includes('shell:fly*') && deny.includes('shell:flyctl*'));
+    assert.ok(!deny.includes('shell:vercel*'));
+    assert.ok(notes.some((n) => /Fly\.io config found/.test(n)));
+    assert.equal(config(d).git.baseBranch, 'develop');
+
+    const e = project({ 'package.json': PKG, '.git/HEAD': 'ref: refs/heads/step-3\n', '.git/refs/remotes/origin/HEAD': 'ref: refs/remotes/origin/trunk\n' });
+    init(e);
+    assert.equal(config(e).git.baseBranch, 'trunk');
   });
 });
 

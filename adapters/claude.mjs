@@ -20,7 +20,8 @@ export default {
     }
 
     for (const c of ctx.commandDefs) {
-      const fm = frontmatter({ description: c.description, 'argument-hint': c.argumentHint });
+      const role = c.role && ctx.roles[c.role].tool === 'claude' ? ctx.roles[c.role] : null;
+      const fm = frontmatter({ description: c.description, 'argument-hint': c.argumentHint, model: role?.model || undefined });
       plan.generated(`.claude/commands/${c.name}.md`, `${fm}\n${HEADER_MD}\n\n${withArgs(c.body, '$ARGUMENTS')}\n`);
     }
 
@@ -61,13 +62,18 @@ export default {
     }
   },
 
-  headless(ctx, { role, model, prompt }) {
+  interactive({ model, effort, prompt }) {
+    return { argv: ['claude', ...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : []), prompt], verified: true };
+  },
+
+  headless(ctx, { role, model, effort, prompt }) {
     const file = `${ctx.handover.dir}/claude.drive.json`;
     const json = role === 'implementer';
     const base = [
       'claude -p',
       `"${prompt}"`,
       model ? `--model ${model}` : '',
+      effort ? `--effort ${effort}` : '',
       `--settings ${absPath(file)}`,
       '--setting-sources user',
       `--permission-mode ${role === 'implementer' ? 'acceptEdits' : 'default'}`,
