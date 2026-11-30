@@ -323,10 +323,21 @@ describe('stack rules', () => {
     sync(d, { adopt: true });
     const doc = read(d, 'docs/rules-backend.md');
     assert.match(doc, /^# Backend rules: ours\n\n<!-- baton:begin stack-backend -->\n/);
-    assert.match(doc, /<!-- baton:end stack-backend -->\n\n## File location\n\n- Actions live/);
+    // The block's comment sends project rules to "Project rules", so adopting adds that section.
+    assert.match(doc, /<!-- baton:end stack-backend -->\n\n## Project rules\n\n_This project's own rules\.[^\n]*_\n\n## File location\n\n- Actions live/);
     const backups = readdirSync(join(d, '.baton', 'backup'));
     assert.equal(read(d, join('.baton', 'backup', backups[0], 'docs/rules-backend.md')), mine);
     assert.equal(sync(d).changes.length, 0);
+  });
+
+  test('--adopt keeps a rules doc\'s own "Project rules" section and adds no second one', () => {
+    const mine = '# Frontend rules\n\n## Project rules\n\n- Buttons come from `src/ui/`.\n';
+    const d = project({ 'package.json': STACK_PKG, 'docs/rules-frontend.md': mine });
+    init(d);
+    sync(d, { adopt: true });
+    const doc = read(d, 'docs/rules-frontend.md');
+    assert.equal(doc.match(/^## Project rules$/gm).length, 1);
+    assert.match(doc, /<!-- baton:end stack-frontend -->\n\n## Project rules\n\n- Buttons come from `src\/ui\/`\.\n/);
   });
 
   test('/setup goes to every tool that has commands', () => {
