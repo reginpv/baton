@@ -685,7 +685,8 @@ describe('local development', () => {
 describe('deploying', () => {
   const PKG_PG = { ...PKG, dependencies: { ...PKG.dependencies, pg: '8' } };
   const TEMPLATE = join(dirname(CLI), '..');
-  const sample = (p) => readFileSync(join(TEMPLATE, 'core', 'deploy', p), 'utf8');
+  // Seeded with LF whatever the checkout's line endings (a Dockerfile or script with CRLF can break).
+  const sample = (p) => readFileSync(join(TEMPLATE, 'core', 'deploy', p), 'utf8').replace(/\r\n/g, '\n');
   const notesFor = (r, path) => r.notes.filter((n) => n.path === path).map((n) => `${n.level}: ${n.msg}`);
 
   test('init picks the host from its config, and says how to choose when there is none', () => {
