@@ -1,3 +1,5 @@
+<!-- Managed by baton: `{{batonCmd}} sync` rewrites everything between the baton:begin and baton:end markers, so an edit here is lost. To add a rule, or to change one for this project, write it under "Project rules" below and name the stack rule it replaces. -->
+
 ## Components
 
 - Default to Server Components. Add `'use client'` only for state, effects, a client store or a browser API.

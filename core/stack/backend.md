@@ -1,3 +1,5 @@
+<!-- Managed by baton: `{{batonCmd}} sync` rewrites everything between the baton:begin and baton:end markers, so an edit here is lost. To add a rule, or to change one for this project, write it under "Project rules" below and name the stack rule it replaces. -->
+
 ## Server actions are public endpoints
 
 Anything exported from a `'use server'` file can be called by any browser with a direct POST, whether or not a page uses it. So:
